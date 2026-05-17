@@ -1,30 +1,48 @@
-import 'package:get/get.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 class UserModel {
-  String avatar;
-  String id;
-  String name;
-  String phoneNumber;
-  String email;
-  List<dynamic> ownedElections;
+  final String id;
+  final String? email;
+  final String? name;
+  final String? phone;
+  final String? avatarUrl;
 
-  UserModel(
-      {this.avatar,
-      this.id,
-      this.name,
-      this.phoneNumber,
-      this.email,
-      this.ownedElections});
+  const UserModel({
+    required this.id,
+    this.email,
+    this.name,
+    this.phone,
+    this.avatarUrl,
+  });
 
-  UserModel fromDocumentSnapshot(DocumentSnapshot doc) {
-    UserModel _user = UserModel();
-    _user.id = doc.id;
-    _user.email = doc['email'];
-    _user.name = doc['name'];
-    _user.phoneNumber = doc['phonenumber'];
-    _user.ownedElections = doc['owned_elections'];
-    _user.avatar = doc['avatar'];
-    return _user;
+  factory UserModel.fromProfile({
+    required String id,
+    String? email,
+    Map<String, dynamic>? profile,
+  }) {
+    return UserModel(
+      id:        id,
+      email:     email,
+      name:      profile?['name']       as String?,
+      phone:     profile?['phone']      as String?,
+      avatarUrl: profile?['avatar_url'] as String?,
+    );
+  }
+
+  static const UserModel empty = UserModel(id: '');
+  bool get isEmpty => id.isEmpty;
+  bool get isNotEmpty => id.isNotEmpty;
+
+  UserModel copyWith({
+    String? email,
+    String? name,
+    String? phone,
+    String? avatarUrl,
+  }) {
+    return UserModel(
+      id:        id,
+      email:     email     ?? this.email,
+      name:      name      ?? this.name,
+      phone:     phone     ?? this.phone,
+      avatarUrl: avatarUrl ?? this.avatarUrl,
+    );
   }
 }

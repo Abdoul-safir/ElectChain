@@ -1,62 +1,109 @@
-import 'package:Electchain/models/models.dart';
-import 'package:Electchain/services/database.dart';
+import 'dart:async';
+
 import 'package:get/get.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:Electchain/controllers/controllers.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'user_controller.dart';
 
 class AuthController extends GetxController {
-  FirebaseAuth _auth = FirebaseAuth.instance;
-  Rx<User> _firebaseUser = Rx<User>();
-  var usercontroller = Get.put(UserController());
+  final SupabaseClient _supabase = Supabase.instance.client;
+  final Rxn<User> _authUser = Rxn<User>();
+  StreamSubscription<AuthState>? _authSub;
 
-  String get user => _firebaseUser.value?.email;
+  User?  get currentUser => _authUser.value;
+  bool   get isSignedIn  => _authUser.value != null;
+  String? get email      => _authUser.value?.email;
 
   @override
-  // ignore: must_call_super
   void onInit() {
-    _firebaseUser.bindStream(_auth.authStateChanges());
-  }
+    super.onInit();
+    _authUser.value = _supabase.auth.currentUser;
+    if (_authUser.value != null) {
+      Get.find<UserController>().loadProfile();
+    }
 
-  void createUser(imgURL, name, phoneNumber, email, password) async {
-    try {
-      var _authResult = await _auth.createUserWithEmailAndPassword(
-          email: email, password: password);
+    _authSub = _supabase.auth.onAuthStateChange.listen((state) {
+      _authUser.value = state.session?.user;
 
-      //Create a user in firestore
-      UserModel _user = UserModel(
-          id: _authResult.user.uid,
-          avatar: imgURL,
-          name: name,
-          phoneNumber: phoneNumber,
-          email: email);
-      if (await DataBase().createNewUser(_user)) {
-        Get.find<UserController>().user = _user;
-        Get.back();
+      switch (state.event) {
+        case AuthChangeEvent.signedIn:
+        case AuthChangeEvent.tokenRefreshed:
+        case AuthChangeEvent.userUpdated:
+          Get.find<UserController>().loadProfile();
+          break;
+        case AuthChangeEvent.signedOut:
+          Get.find<UserController>().clear();
+          break;
+        default:
+          break;
       }
-    } catch (err) {
-      Get.snackbar('Processing Error', err.toString());
+    });
+  }
+
+  @override
+  void onClose() {
+    _authSub?.cancel();
+    super.onClose();
+  }
+
+  Future<bool> signUp({
+    required String email,
+    required String password,
+    required String name,
+    String? phone,
+    String? avatarUrl,
+  }) async {
+    try {
+      final res = await _supabase.auth.signUp(
+        email: email,
+        password: password,
+        data: {
+          'name':       name,
+          if (phone     != null) 'phone':      phone,
+          if (avatarUrl != null) 'avatar_url': avatarUrl,
+        },
+      );
+
+      if (res.user == null) {
+        Get.snackbar('Sign-up failed', 'Account could not be created.');
+        return false;
+      }
+
+      // The on_auth_user_created trigger creates the profile row.
+      // Fill in name/phone/avatar in case the trigger didn't pick them
+      // up from raw_user_meta_data.
+      await Get.find<UserController>().updateProfile(
+        name:      name,
+        phone:     phone,
+        avatarUrl: avatarUrl,
+      );
+
+      return true;
+    } on AuthException catch (e) {
+      Get.snackbar('Sign-up failed', e.message);
+      return false;
+    } catch (_) {
+      Get.snackbar('Sign-up failed', 'Unexpected error. Please try again.');
+      return false;
     }
   }
 
-  void loginUser(String email, String password) async {
+  Future<bool> signIn({required String email, required String password}) async {
     try {
-      var _authResult = await _auth.signInWithEmailAndPassword(
-          email: email, password: password);
-
-      Get.find<UserController>().user =
-          await DataBase().getUser(_authResult.user.uid);
-      Get.back();
-    } catch (err) {
-      Get.snackbar('Processing Error', err.message);
+      await _supabase.auth.signInWithPassword(email: email, password: password);
+      await Get.find<UserController>().loadProfile();
+      return true;
+    } on AuthException catch (e) {
+      Get.snackbar('Sign-in failed', e.message);
+      return false;
     }
   }
 
-  void signOut() {
+  Future<void> signOut() async {
     try {
-      _auth.signOut();
-      Get.find<UserController>().clear();
-    } catch (err) {
-      Get.snackbar('Processing Error', err.message);
+      await _supabase.auth.signOut();
+    } on AuthException catch (e) {
+      Get.snackbar('Sign-out failed', e.message);
     }
   }
 }
