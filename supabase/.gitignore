@@ -1,0 +1,5 @@
+# Supabase local working files
+.branches
+.temp
+.env
+.env.local

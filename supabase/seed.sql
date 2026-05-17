@@ -1,0 +1,2 @@
+-- Seed data for local development. Loaded by `supabase db reset`.
+-- Add fixtures here once auth is wired up (test org, test users, test election).
