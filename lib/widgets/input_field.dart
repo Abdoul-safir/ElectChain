@@ -1,51 +1,62 @@
 import 'package:flutter/material.dart';
 
-class InputField extends StatefulWidget {
-  final String hintText;
-  final IconData prefixIcon;
-  final String label;
-  final TextInputType type;
-  final TextEditingController controller;
+class InputField extends StatelessWidget {
+  final String? hintText;
+  final IconData? prefixIcon;
+  final String? label;
+  final TextInputType? type;
+  final TextEditingController? controller;
   final bool obscure;
+  final bool required;
+  final int? minLength;
+  final String? Function(String?)? validator;
 
-  const InputField(
-      {Key key,
-      this.hintText,
-      this.prefixIcon,
-      this.label,
-      this.type,
-      this.controller,
-      this.obscure})
-      : super(key: key);
-  @override
-  _InputFieldState createState() => _InputFieldState();
-}
+  const InputField({
+    super.key,
+    this.hintText,
+    this.prefixIcon,
+    this.label,
+    this.type,
+    this.controller,
+    this.obscure = false,
+    this.required = true,
+    this.minLength,
+    this.validator,
+  });
 
-class _InputFieldState extends State<InputField> {
+  String? _defaultValidator(String? value) {
+    if (!required && (value == null || value.isEmpty)) return null;
+    if (value == null || value.trim().isEmpty) return 'Required';
+    if (minLength != null && value.length < minLength!) {
+      return 'Must be at least $minLength characters';
+    }
+    if (type == TextInputType.emailAddress &&
+        !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(value.trim())) {
+      return 'Enter a valid email';
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(left: 10.0, right: 10.0, bottom: 17.0),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       child: TextFormField(
-        obscureText: widget.obscure,
-        controller: widget.controller,
-        keyboardType: widget.type,
-        validator: (value) {
-          if (value.isEmpty) {
-            return 'Fill required fields please!';
-          }
-          return 'Valid';
-        },
-        style: TextStyle(fontSize: 22.0),
+        obscureText: obscure,
+        controller: controller,
+        keyboardType: type,
+        validator: validator ?? _defaultValidator,
+        style: const TextStyle(fontSize: 18),
         decoration: InputDecoration(
-          hintStyle: TextStyle(fontSize: 16.0),
+          labelText: label,
+          hintStyle: const TextStyle(fontSize: 14),
+          filled: true,
           fillColor: Colors.white,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(18.0)),
-          prefixIcon: Icon(
-            widget.prefixIcon,
-            color: Colors.indigo[400],
-          ),
-          hintText: widget.hintText,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+          prefixIcon: prefixIcon == null
+              ? null
+              : Icon(prefixIcon, color: Colors.indigo[400]),
+          hintText: hintText,
         ),
       ),
     );

@@ -1,89 +1,292 @@
-import 'dart:math';
-
-import 'package:Electchain/controllers/controllers.dart';
-import 'package:Electchain/models/models.dart';
-import 'package:Electchain/services/database.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-//Function to generate the vote access code as a mix of number and sting
-
-const _chars = 'AaBbCcDdEeFfGgHhIiJjKkLlMmNnOoPpQqRrSsTtUuVvWwXxYyZz1234567890';
-Random _random = Random();
-
-String getRandomString(int length) => String.fromCharCodes(Iterable.generate(
-    length, (_) => _chars.codeUnitAt(_random.nextInt(_chars.length))));
+import '../models/election_model.dart';
+import '../models/candidate_model.dart';
+import 'user_controller.dart';
 
 class ElectionController extends GetxController {
-  Rx<ElectionModel> _electionModel = ElectionModel().obs;
-  ElectionModel currentElection = ElectionModel();
+  final SupabaseClient _supabase = Supabase.instance.client;
 
-  ElectionModel get election => _electionModel.value;
+  final RxList<ElectionModel> myElections      = <ElectionModel>[].obs;
+  final RxList<ElectionModel> invitedElections = <ElectionModel>[].obs;
+  final RxSet<String>         votedElectionIds = <String>{}.obs;
+  final Rxn<ElectionModel>    current          = Rxn<ElectionModel>();
 
-  set election(ElectionModel value) => this._electionModel.value = value;
+  bool hasVoted(String electionId) => votedElectionIds.contains(electionId);
 
-  bool endElection() {
-    _electionModel.value.endDate = DateTime.now().toString();
-    return true;
+  String? get _uid => _supabase.auth.currentUser?.id;
+
+  // --------------------------------------------------------------------------
+  // Organizations — pilot is single-tenant; each user gets a default workspace.
+  // --------------------------------------------------------------------------
+
+  Future<String?> ensureDefaultOrganization() async {
+    final uid = _uid;
+    if (uid == null) return null;
+
+    final existing = await _supabase
+        .from('organization_members')
+        .select('organization_id')
+        .eq('user_id', uid)
+        .limit(1)
+        .maybeSingle();
+
+    if (existing != null) return existing['organization_id'] as String;
+
+    final profile = Get.find<UserController>().user;
+    final label   = (profile.name?.isNotEmpty ?? false)
+        ? '${profile.name}\'s workspace'
+        : (profile.email ?? 'My') + ' workspace';
+
+    final org = await _supabase
+        .from('organizations')
+        .insert({'name': label})
+        .select()
+        .single();
+
+    await _supabase.from('organization_members').insert({
+      'organization_id': org['id'],
+      'user_id':         uid,
+      'role':            'owner',
+    });
+
+    return org['id'] as String;
   }
 
-  ElectionModel fromDocumentSnapshot(DocumentSnapshot doc) {
-    ElectionModel _election = ElectionModel();
+  // --------------------------------------------------------------------------
+  // Elections
+  // --------------------------------------------------------------------------
 
-    _election.id = doc.id;
-    _election.accessCode = doc.data()['accessCode'];
-    _election.description = doc.data()['description'];
-    _election.endDate = doc.data()['endDate'];
-    _election.name = doc.data()['name'];
-    _election.options = doc.data()['options'];
-    _election.startDate = doc['startDate'];
-    _election.voted = doc.data()['voted'];
-    _election.owner = doc.data()['owner'];
-    return _election;
+  Future<ElectionModel?> createDraft({
+    required String   title,
+    String?           description,
+    required DateTime startAt,
+    required DateTime endAt,
+    bool              hideLiveResults = true,
+  }) async {
+    final uid = _uid;
+    if (uid == null) {
+      Get.snackbar('Not signed in', 'Please sign in first.');
+      return null;
+    }
+
+    final orgId = await ensureDefaultOrganization();
+    if (orgId == null) return null;
+
+    if (!endAt.isAfter(startAt)) {
+      Get.snackbar('Invalid dates', 'End must be after start.');
+      return null;
+    }
+
+    try {
+      final row = await _supabase.from('elections').insert({
+        'organization_id':   orgId,
+        'owner_id':          uid,
+        'title':             title,
+        'description':       description,
+        'start_at':          startAt.toUtc().toIso8601String(),
+        'end_at':            endAt  .toUtc().toIso8601String(),
+        'hide_live_results': hideLiveResults,
+      }).select().single();
+
+      final election = ElectionModel.fromJson(row);
+      current.value = election;
+      await loadMyElections();
+      return election;
+    } on PostgrestException catch (e) {
+      Get.snackbar('Could not create election', e.message);
+      return null;
+    }
   }
 
-  createElection(name, description, startDate, endDate) {
-    ElectionModel election = ElectionModel(
-        accessCode: getRandomString(6),
-        name: name,
-        voted: [],
-        owner: Get.find<UserController>().user.id,
-        description: description,
-        startDate: startDate,
-        endDate: endDate);
-    DataBase().createElection(election);
-  }
-
-  candidatesStream(String _uid, String _electionId) {
-    DataBase().candidatesStream(_uid, _electionId);
-  }
-
-  copyAccessCode(String code) {
-    //how to copy to the clipboard using dart
-    Clipboard.setData(ClipboardData(text: code));
-    Get.snackbar(
-      'COPYING ACCESS CODE',
-      'Access code copied successfully',
-      backgroundColor: Colors.green,
-      snackPosition: SnackPosition.TOP,
-      barBlur: 0.0,
-      overlayBlur: 0.0,
-      margin: const EdgeInsets.only(top: 200.0),
-      icon: Icon(
-        Icons.check_circle,
-        color: Colors.green,
-      ),
-      backgroundGradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Colors.indigo[300], Colors.blue]),
+  Future<void> loadMyElections() async {
+    final uid = _uid;
+    if (uid == null) return;
+    final rows = await _supabase
+        .from('elections')
+        .select()
+        .eq('owner_id', uid)
+        .order('created_at', ascending: false);
+    myElections.assignAll(
+      (rows as List).map((r) => ElectionModel.fromJson(r as Map<String, dynamic>)),
     );
   }
 
-  getElection(String _uid, String _electionID) {
-    DataBase().getElection(_uid, _electionID).then(
-        (_election) => Get.find<ElectionController>().election = _election);
+  Future<void> loadInvitedElections() async {
+    final uid = _uid;
+    if (uid == null) return;
+    // RLS (elections_invited_read) already restricts to elections this user
+    // has been invited to and where status != 'draft'.
+    final rows = await _supabase
+        .from('elections')
+        .select()
+        .neq('status', 'draft')
+        .order('start_at', ascending: false);
+    invitedElections.assignAll(
+      (rows as List).map((r) => ElectionModel.fromJson(r as Map<String, dynamic>)),
+    );
+  }
+
+  Future<void> loadMyVoteRecord() async {
+    final uid = _uid;
+    if (uid == null) return;
+    final rows = await _supabase
+        .from('votes')
+        .select('election_id')
+        .eq('voter_id', uid);
+    votedElectionIds.assignAll(
+      (rows as List).map((r) => r['election_id'] as String),
+    );
+  }
+
+  Future<void> refreshAll() async {
+    await Future.wait([
+      loadMyElections(),
+      loadInvitedElections(),
+      loadMyVoteRecord(),
+    ]);
+  }
+
+  Stream<ElectionModel?> watchElection(String electionId) {
+    return _supabase
+        .from('elections')
+        .stream(primaryKey: ['id'])
+        .eq('id', electionId)
+        .map((rows) => rows.isEmpty
+            ? null
+            : ElectionModel.fromJson(rows.first));
+  }
+
+  Future<bool> openElection(String electionId) async {
+    try {
+      await _supabase.rpc('open_election', params: {'p_election_id': electionId});
+      await loadMyElections();
+      return true;
+    } on PostgrestException catch (e) {
+      Get.snackbar('Could not open election', _humanizeError(e.message));
+      return false;
+    }
+  }
+
+  Future<Map<String, dynamic>?> closeElection(String electionId) async {
+    try {
+      final res = await _supabase
+          .rpc('close_election', params: {'p_election_id': electionId});
+      await loadMyElections();
+      return Map<String, dynamic>.from(res as Map);
+    } on PostgrestException catch (e) {
+      Get.snackbar('Could not close election', _humanizeError(e.message));
+      return null;
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // Candidates
+  // --------------------------------------------------------------------------
+
+  Future<CandidateModel?> addCandidate({
+    required String electionId,
+    required String name,
+    String?         description,
+    String?         avatarUrl,
+  }) async {
+    try {
+      final row = await _supabase.from('candidates').insert({
+        'election_id': electionId,
+        'name':        name,
+        'description': description,
+        'avatar_url':  avatarUrl,
+      }).select().single();
+      return CandidateModel.fromJson(row);
+    } on PostgrestException catch (e) {
+      Get.snackbar('Could not add candidate', e.message);
+      return null;
+    }
+  }
+
+  Stream<List<CandidateModel>> watchCandidates(String electionId) {
+    return _supabase
+        .from('candidates')
+        .stream(primaryKey: ['id'])
+        .eq('election_id', electionId)
+        .order('display_order')
+        .map((rows) => rows
+            .map((r) => CandidateModel.fromJson(r))
+            .toList());
+  }
+
+  Future<List<CandidateModel>> listCandidates(String electionId) async {
+    final rows = await _supabase
+        .from('candidates')
+        .select()
+        .eq('election_id', electionId)
+        .order('display_order');
+    return (rows as List)
+        .map((r) => CandidateModel.fromJson(r as Map<String, dynamic>))
+        .toList();
+  }
+
+  // --------------------------------------------------------------------------
+  // Voter invitations
+  // --------------------------------------------------------------------------
+
+  Future<int> inviteVoters({
+    required String       electionId,
+    required List<String> emails,
+  }) async {
+    final cleaned = emails
+        .map((e) => e.trim().toLowerCase())
+        .where((e) => RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(e))
+        .toSet()
+        .toList();
+
+    if (cleaned.isEmpty) return 0;
+
+    final rows = cleaned
+        .map((email) => {'election_id': electionId, 'invited_email': email})
+        .toList();
+
+    try {
+      await _supabase.from('election_voters').upsert(
+        rows,
+        onConflict: 'election_id,invited_email',
+        ignoreDuplicates: true,
+      );
+      return cleaned.length;
+    } on PostgrestException catch (e) {
+      Get.snackbar('Could not import voter list', e.message);
+      return 0;
+    }
+  }
+
+  Future<int> countInvitedVoters(String electionId) async {
+    final res = await _supabase
+        .from('election_voters')
+        .count(CountOption.exact)
+        .eq('election_id', electionId);
+    return res;
+  }
+
+  Future<int> countVotes(String electionId) async {
+    final res = await _supabase
+        .from('votes')
+        .count(CountOption.exact)
+        .eq('election_id', electionId);
+    return res;
+  }
+
+  // --------------------------------------------------------------------------
+  // Helpers
+  // --------------------------------------------------------------------------
+
+  String _humanizeError(String code) {
+    switch (code) {
+      case 'not_owner':         return 'Only the election owner can do that.';
+      case 'invalid_status':    return 'Election is not in a state that allows this action.';
+      case 'already_closed':    return 'This election is already closed.';
+      case 'election_not_found':return 'Election could not be found.';
+      default:                  return code;
+    }
   }
 }

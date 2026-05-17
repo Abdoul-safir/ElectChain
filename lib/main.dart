@@ -6,7 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'utils/root.dart';
 import 'screens/screens.dart';
-import 'bidings/auth_binding.dart';
+import 'bindings/auth_binding.dart';
 
 const String _supabaseUrl     = String.fromEnvironment('SUPABASE_URL');
 const String _supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');

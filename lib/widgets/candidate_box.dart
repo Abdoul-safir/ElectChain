@@ -1,21 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
 
 class CandidateBox extends StatelessWidget {
-  final String candidateImgURL;
-  final String candidateName;
-  final String candidateDesc;
-  final Function onTap;
-  final double height;
+  final String? avatarUrl;
+  final String  name;
+  final String? description;
+  final VoidCallback? onTap;
+  final double? height;
+  final bool   selected;
 
-  const CandidateBox(
-      {Key key,
-      this.candidateImgURL,
-      this.candidateName,
-      this.candidateDesc,
-      this.onTap,
-      this.height})
-      : super(key: key);
+  const CandidateBox({
+    super.key,
+    required this.name,
+    this.avatarUrl,
+    this.description,
+    this.onTap,
+    this.height,
+    this.selected = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -23,40 +24,51 @@ class CandidateBox extends StatelessWidget {
       onTap: onTap,
       child: Container(
         height: height,
-        padding:
-            const EdgeInsets.only(top: 6.0, left: 8.0, right: 8.0, bottom: 8.0),
+        padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
         decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10.0),
-            gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Colors.indigo[200], Colors.blue[100]])),
-        child: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Center(
-                child: CircleAvatar(
-                    radius: 40.0,
-                    backgroundImage: NetworkImage(candidateImgURL)),
+          borderRadius: BorderRadius.circular(12),
+          border: selected
+              ? Border.all(color: Colors.indigo, width: 3)
+              : null,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Colors.indigo.shade200, Colors.blue.shade100],
+          ),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          children: [
+            CircleAvatar(
+              radius: 36,
+              backgroundColor: Colors.white,
+              backgroundImage: (avatarUrl?.isNotEmpty ?? false)
+                  ? NetworkImage(avatarUrl!)
+                  : null,
+              child: (avatarUrl?.isEmpty ?? true)
+                  ? const Icon(Icons.person, size: 40, color: Colors.indigo)
+                  : null,
+            ),
+            Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.indigo,
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
               ),
-              Center(
-                child: Text(candidateName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        color: Colors.indigo,
-                        fontSize: 20.0,
-                        fontWeight: FontWeight.bold)),
-              ),
+            ),
+            if (description != null && description!.isNotEmpty)
               Text(
-                candidateDesc,
+                description!,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13),
               ),
-            ],
-          ),
+          ],
         ),
       ),
     );

@@ -1,314 +1,203 @@
-import 'package:Electchain/controllers/controllers.dart';
-import 'package:Electchain/models/models.dart';
-import 'package:Electchain/screens/realtime_result.dart';
-import 'package:Electchain/widgets/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../controllers/election_controller.dart';
+import '../models/candidate_model.dart';
+import '../models/election_model.dart';
+import 'vote_receipt.dart';
 
 class CastVote extends StatefulWidget {
+  final ElectionModel election;
+
+  const CastVote({super.key, required this.election});
+
   @override
-  _CastVoteState createState() => _CastVoteState();
+  State<CastVote> createState() => _CastVoteState();
 }
 
 class _CastVoteState extends State<CastVote> {
+  late final ElectionController _controller;
+  CandidateModel? _selected;
+  bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = Get.isRegistered<ElectionController>()
+        ? Get.find<ElectionController>()
+        : Get.put(ElectionController(), permanent: true);
+  }
+
+  Future<void> _confirmAndCast(CandidateModel candidate) async {
+    final confirm = await Get.dialog<bool>(
+      AlertDialog(
+        title: const ListTile(
+          leading: Icon(Icons.warning_amber, color: Colors.orange, size: 36),
+          title: Text('Confirm your vote'),
+          subtitle: Text('You cannot change this after confirmation.'),
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircleAvatar(
+                radius: 48,
+                backgroundColor: Colors.indigo.shade100,
+                backgroundImage: (candidate.avatarUrl?.isNotEmpty ?? false)
+                    ? NetworkImage(candidate.avatarUrl!) : null,
+                child: (candidate.avatarUrl?.isEmpty ?? true)
+                    ? const Icon(Icons.person, size: 48) : null,
+              ),
+              const SizedBox(height: 12),
+              Text(candidate.name,
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+              if (candidate.description?.isNotEmpty ?? false) ...[
+                const SizedBox(height: 4),
+                Text(candidate.description!, textAlign: TextAlign.center),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Get.back(result: false), child: const Text('Cancel')),
+          ElevatedButton.icon(
+            onPressed: () => Get.back(result: true),
+            icon: const Icon(Icons.how_to_vote),
+            label: const Text('Confirm'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
+    setState(() => _submitting = true);
+    try {
+      final result = await Supabase.instance.client.rpc(
+        'cast_vote',
+        params: {
+          'p_election_id':  widget.election.id,
+          'p_candidate_id': candidate.id,
+        },
+      );
+      final map = Map<String, dynamic>.from(result as Map);
+      final receipt = map['receipt_token'] as String;
+      final castAt  = DateTime.parse(map['cast_at'] as String);
+      Get.off(() => VoteReceiptScreen(
+            election:     widget.election,
+            candidate:    candidate,
+            receiptToken: receipt,
+            castAt:       castAt,
+          ));
+    } on PostgrestException catch (e) {
+      _showVoteError(e.message);
+    } catch (e) {
+      _showVoteError(e.toString());
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  void _showVoteError(String code) {
+    final (title, message) = switch (code) {
+      'already_voted'     => ('Already voted',     'You have already voted in this election.'),
+      'not_eligible'      => ('Not on voter list', 'You are not on the voter list for this election. Contact the organizer.'),
+      'outside_window'    => ('Voting closed',     'Voting is not currently open. Window: ${widget.election.startAt.toLocal()} → ${widget.election.endAt.toLocal()}.'),
+      'election_not_open' => ('Not open yet',      'The organizer has not opened this election yet.'),
+      'election_not_found'=> ('Election not found','That election no longer exists.'),
+      'candidate_invalid' => ('Invalid candidate', 'That candidate is not part of this election.'),
+      'unauthenticated'   => ('Please sign in',    'Your session expired. Sign in again.'),
+      _                   => ('Could not cast vote', code),
+    };
+    Get.dialog(
+      AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [TextButton(onPressed: Get.back, child: const Text('OK'))],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    List options = Get.arguments.options;
-    var target;
     return Scaffold(
-        body: CustomScrollView(
-      slivers: [
-        SliverAppBar(
-          title: Text(
-            "CAST YOUR VOTE",
-            style: GoogleFonts.yanoneKaffeesatz(
-                fontSize: 25.0,
-                color: Colors.white,
-                fontWeight: FontWeight.bold),
-          ),
-          actions: [
-            IconButton(
-                icon: Icon(Icons.info),
-                onPressed: () => print("Display something")),
-            IconButton(
-                icon: Icon(Icons.info),
-                onPressed: () => print("Display something")),
-          ],
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.only(top: 10.0),
-            child: Center(
-              child: Image(
-                image: AssetImage('assets/icons/logo.png'),
-                height: 80.0,
-                width: 300.0,
-              ),
+      appBar: AppBar(
+        title: Text(widget.election.title),
+        backgroundColor: Colors.indigo,
+        foregroundColor: Colors.white,
+      ),
+      body: StreamBuilder<List<CandidateModel>>(
+        stream: _controller.watchCandidates(widget.election.id),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final candidates = snapshot.data ?? const <CandidateModel>[];
+          if (candidates.isEmpty) {
+            return const Center(child: Text('No candidates in this election yet.'));
+          }
+          return ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: candidates.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            itemBuilder: (context, index) {
+              final c = candidates[index];
+              final isSelected = _selected?.id == c.id;
+              return Material(
+                color: isSelected ? Colors.indigo.shade50 : Colors.white,
+                shape: RoundedRectangleBorder(
+                  side: BorderSide(
+                    color: isSelected ? Colors.indigo : Colors.transparent,
+                    width: 2,
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: ListTile(
+                  leading: CircleAvatar(
+                    radius: 28,
+                    backgroundColor: Colors.indigo.shade100,
+                    backgroundImage: (c.avatarUrl?.isNotEmpty ?? false)
+                        ? NetworkImage(c.avatarUrl!) : null,
+                    child: (c.avatarUrl?.isEmpty ?? true)
+                        ? const Icon(Icons.person) : null,
+                  ),
+                  title: Text(c.name,
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  subtitle: c.description == null
+                      ? null
+                      : Text(c.description!, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  onTap: _submitting ? null : () {
+                    setState(() => _selected = c);
+                  },
+                ),
+              );
+            },
+          );
+        },
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: SizedBox(
+            height: 52,
+            child: ElevatedButton.icon(
+              onPressed: (_selected == null || _submitting)
+                  ? null
+                  : () => _confirmAndCast(_selected!),
+              icon: _submitting
+                  ? const SizedBox(
+                      height: 16, width: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.how_to_vote),
+              label: Text(_selected == null
+                  ? 'Select a candidate'
+                  : 'Cast vote for ${_selected!.name}'),
             ),
           ),
         ),
-        SliverToBoxAdapter(
-          child: Divider(),
-        ),
-        SliverPadding(
-            padding: const EdgeInsets.only(top: 20.0),
-            sliver: SliverToBoxAdapter(
-                child: Center(
-              child: Text(
-                Get.arguments.name.toString().toUpperCase(),
-                style: GoogleFonts.yanoneKaffeesatz(
-                    fontSize: 28.0,
-                    color: Colors.indigo,
-                    fontWeight: FontWeight.bold),
-              ),
-            ))),
-        SliverToBoxAdapter(
-            child: Center(
-          child: Text(
-            Get.arguments.description.toString(),
-            style: GoogleFonts.yanoneKaffeesatz(
-                fontSize: 20.0,
-                color: Colors.grey,
-                fontWeight: FontWeight.bold),
-          ),
-        )),
-        SliverToBoxAdapter(
-          child: SizedBox(height: 40.0),
-        ),
-        // SliverPadding(
-        //   padding: const EdgeInsets.only(left: 30.0, right: 30.0),
-        //   sliver: SliverToBoxAdapter(
-        //     child: Text(
-        //         "You are required to choose only one option and confirm your choice",
-        //         style: TextStyle(color: Colors.grey, fontSize: 18.0)),
-        //   ),
-        // ),
-        SliverList(
-          delegate: SliverChildBuilderDelegate(
-            (BuildContext context, int index) {
-              return Padding(
-                  padding: const EdgeInsets.only(left: 20.0, right: 20.0),
-                  child: Container(
-                      height: 70.0,
-                      margin: const EdgeInsets.all(5.0),
-                      decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(12.0),
-                          gradient: LinearGradient(
-                            end: Alignment.bottomRight,
-                            colors: [Colors.indigo[200], Colors.blue[200]],
-                          )),
-                      child: ListTile(
-                        leading: CircleAvatar(
-                            radius: 30.0,
-                            backgroundImage:
-                                NetworkImage(options[index]["avatar"])),
-                        trailing: Text(
-                          "${options[index]["count"].toString()} Votes",
-                          style: TextStyle(
-                              color: Colors.indigo,
-                              fontSize: 20.0,
-                              fontWeight: FontWeight.bold),
-                        ),
-                        title: Text(
-                            options[index]["name"].toString().toUpperCase()),
-                        subtitle: Text(options[index]["description"]),
-                        onTap: () {
-                          Get.dialog(
-                            AlertDialog(
-                              title: ListTile(
-                                leading: Icon(
-                                  Icons.warning,
-                                  size: 36.0,
-                                  color: Colors.yellow,
-                                ),
-                                title: Text("CONFIRM YOUR CHOICE PLEASE"),
-                                subtitle: Text(
-                                    "Notice that you cannot change after confirmation"),
-                              ),
-                              content: Container(
-                                height: 230.0,
-                                // width: 250.0,
-                                decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(10.0),
-                                    gradient: LinearGradient(
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
-                                        colors: [
-                                          Colors.indigo[300],
-                                          Colors.blue
-                                        ])),
-                                child: Center(
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.center,
-                                    children: [
-                                      Center(
-                                        child: Padding(
-                                          padding: const EdgeInsets.only(
-                                            top: 10.0,
-                                          ),
-                                          child: CircleAvatar(
-                                              radius: 60.0,
-                                              backgroundImage: NetworkImage(
-                                                  options[index]["avatar"])),
-                                        ),
-                                      ),
-                                      SizedBox(height: 15.0),
-                                      Text(options[index]["name"],
-                                          style: TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 20.0,
-                                              fontWeight: FontWeight.bold)),
-                                      SizedBox(height: 5.0),
-                                      Text(
-                                        options[index]["description"],
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      SizedBox(height: 10.0),
-                                      Text(
-                                        "${options[index]["count"].toString()} VOTES COUNT",
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                            color: Colors.white54,
-                                            fontSize: 20.0,
-                                            fontWeight: FontWeight.bold),
-                                      ),
-                                      SizedBox(height: 10.0),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              actions: <Widget>[
-                                FlatButton(
-                                  child: Text("No"),
-                                  onPressed: () {
-                                    Get.back();
-                                  },
-                                ),
-                                ElevatedButton.icon(
-                                    onPressed: () {
-                                      FirebaseFirestore _firestore =
-                                          FirebaseFirestore.instance;
-                                      List<ElectionModel> allElections =
-                                          List<ElectionModel>();
-                                      var usersQuerySnap =
-                                          _firestore.collection("users").get();
-                                      usersQuerySnap.then((usersQuery) {
-                                        var _allUsers = usersQuery.docs
-                                            .map((_user) =>
-                                                Get.find<UserController>()
-                                                    .fromDocumentSnapshot(
-                                                        _user))
-                                            .toList();
-
-                                        _allUsers.forEach((user) {
-                                          _firestore
-                                              .collection("users")
-                                              .doc(user.id)
-                                              .collection("elections")
-                                              .get()
-                                              .then((_userElectionsSnap) {
-                                            var userElections = _userElectionsSnap
-                                                .docs
-                                                .map((_election) => Get.find<
-                                                        ElectionController>()
-                                                    .fromDocumentSnapshot(
-                                                        _election))
-                                                .toList();
-                                            userElections.forEach((element) {
-                                              if (element.accessCode ==
-                                                  Get.arguments.accessCode) {
-                                                setState(() {
-                                                  target = element;
-                                                });
-                                                _firestore
-                                                    .collection("users")
-                                                    .doc(element.owner)
-                                                    .collection("elections")
-                                                    .doc(element.id)
-                                                    .update({
-                                                  "options":
-                                                      FieldValue.arrayRemove([
-                                                    {
-                                                      "avatar":
-                                                          element.options[index]
-                                                              ['avatar'],
-                                                      "name":
-                                                          element.options[index]
-                                                              ['name'],
-                                                      "description":
-                                                          element.options[index]
-                                                              ['description'],
-                                                      "count":
-                                                          element.options[index]
-                                                              ['count']
-                                                    }
-                                                  ])
-                                                });
-
-                                                element.options[index]
-                                                    ['count']++;
-                                                var updatedOption =
-                                                    element.options[index];
-
-                                                _firestore
-                                                    .collection("users")
-                                                    .doc(element.owner)
-                                                    .collection("elections")
-                                                    .doc(element.id)
-                                                    .update({
-                                                  "options":
-                                                      FieldValue.arrayUnion([
-                                                    {
-                                                      "avatar": updatedOption[
-                                                          'avatar'],
-                                                      "name":
-                                                          updatedOption['name'],
-                                                      "description":
-                                                          updatedOption[
-                                                              'description'],
-                                                      "count":
-                                                          updatedOption['count']
-                                                    }
-                                                  ])
-                                                }).then((value) {
-                                                  Get.to(RealtimeResult(),
-                                                      arguments: target);
-                                                });
-                                              }
-                                            });
-                                            // allElections.forEach((election) {
-                                            //   print(Get.arguments.name);
-                                            //   if (election.accessCode ==
-                                            //       Get.arguments.accessCode) {
-                                            //   } else {
-                                            //     print("NOT FOUND YET");
-                                            //   }
-                                            // });
-                                          });
-                                        });
-                                        //print("All elections $allElections");
-                                      });
-                                    },
-                                    icon: Icon(Icons.how_to_vote),
-                                    label: Text("Confirm"))
-                              ],
-                            ),
-                            barrierDismissible: true,
-                            arguments: Get.arguments,
-                          );
-                        },
-                      )));
-            },
-            childCount: options.length,
-          ),
-        ),
-      ],
-    ));
+      ),
+    );
   }
 }

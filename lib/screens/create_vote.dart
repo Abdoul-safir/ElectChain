@@ -1,144 +1,150 @@
-import 'package:Electchain/controllers/controllers.dart';
-import 'package:Electchain/controllers/election_controller.dart';
-import 'package:Electchain/widgets/widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:get/get.dart';
 
-ElectionController _electionController;
+import '../controllers/election_controller.dart';
+import '../models/election_model.dart';
+import '../widgets/input_field.dart';
+import '../widgets/date_picker.dart';
+import 'add_candidate.dart';
 
-TextEditingController _electionNameController = TextEditingController();
-TextEditingController _electionDescriptionController = TextEditingController();
-TextEditingController _electionStartDateController = TextEditingController();
-TextEditingController _electionEndDateController = TextEditingController();
-final owner = Get.find<UserController>().user;
+class NewVote extends StatefulWidget {
+  const NewVote({super.key});
 
-class NewVote extends StatelessWidget {
+  @override
+  State<NewVote> createState() => _NewVoteState();
+}
+
+class _NewVoteState extends State<NewVote> {
+  final _formKey      = GlobalKey<FormState>();
+  final _nameCtrl     = TextEditingController();
+  final _descCtrl     = TextEditingController();
+  final _startCtrl    = TextEditingController();
+  final _endCtrl      = TextEditingController();
+  bool  _hideLive     = true;
+  bool  _submitting   = false;
+
+  late final ElectionController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = Get.isRegistered<ElectionController>()
+        ? Get.find<ElectionController>()
+        : Get.put(ElectionController(), permanent: true);
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _descCtrl.dispose();
+    _startCtrl.dispose();
+    _endCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _onCreate() async {
+    if (!_formKey.currentState!.validate()) return;
+    if (_startCtrl.text.isEmpty || _endCtrl.text.isEmpty) {
+      Get.snackbar('Missing dates', 'Pick both start and end times.');
+      return;
+    }
+
+    setState(() => _submitting = true);
+    final ElectionModel? election = await _controller.createDraft(
+      title:           _nameCtrl.text.trim(),
+      description:     _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
+      startAt:         DateTime.parse(_startCtrl.text),
+      endAt:           DateTime.parse(_endCtrl.text),
+      hideLiveResults: _hideLive,
+    );
+    if (mounted) setState(() => _submitting = false);
+
+    if (election != null) {
+      Get.off(() => AddCandidate(election: election));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    _electionController = Get.put(ElectionController());
     return Scaffold(
       backgroundColor: Colors.indigo[100],
-      body: CustomScrollView(
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.only(top: 0.0, bottom: 0.0),
-            sliver: SliverToBoxAdapter(
-              child: Image(
-                image: AssetImage('assets/icons/logo.png'),
-              ),
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: Center(
-              child: Text(
-                'CREATE NEW ELECTION',
-                style: GoogleFonts.yanoneKaffeesatz(
-                    fontSize: 28.0,
-                    color: Colors.indigo,
-                    fontWeight: FontWeight.bold),
-              ),
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(8.0),
-              child: Center(
-                child: Column(
-                  children: [
-                    InputField(
-                      controller: _electionNameController,
-                      hintText: 'Enter the election\'s name',
-                      prefixIcon: Icons.person,
-                      obscure: false,
-                    ),
-                    InputField(
-                      controller: _electionDescriptionController,
-                      hintText: 'Enter the election\'s description',
-                      prefixIcon: Icons.edit,
-                      obscure: false,
-                    ),
-                    VoteDate(
-                        controller: _electionStartDateController,
-                        title: 'START DATE',
-                        hint: 'Start date of the election',
-                        prefixIcon: Icons.calendar_view_day),
-                    VoteDate(
-                        controller: _electionEndDateController,
-                        title: 'END DATE',
-                        hint: 'End date of the election',
-                        prefixIcon: Icons.date_range)
-                  ],
+      appBar: AppBar(
+        title: const Text('Create election'),
+        backgroundColor: Colors.indigo,
+        foregroundColor: Colors.white,
+      ),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Form(
+                key: _formKey,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 8),
+                  child: Column(
+                    children: [
+                      InputField(
+                        controller: _nameCtrl,
+                        hintText: "Election title",
+                        prefixIcon: Icons.title,
+                        type: TextInputType.text,
+                        minLength: 3,
+                      ),
+                      InputField(
+                        controller: _descCtrl,
+                        hintText: 'Short description',
+                        prefixIcon: Icons.description,
+                        type: TextInputType.multiline,
+                        required: false,
+                      ),
+                      VoteDate(
+                        controller: _startCtrl,
+                        title: 'Voting opens',
+                        hint: 'Pick a start date and time',
+                        prefixIcon: Icons.event_available,
+                      ),
+                      VoteDate(
+                        controller: _endCtrl,
+                        title: 'Voting closes',
+                        hint: 'Pick an end date and time',
+                        prefixIcon: Icons.event_busy,
+                      ),
+                      const SizedBox(height: 8),
+                      SwitchListTile(
+                        value: _hideLive,
+                        onChanged: (v) => setState(() => _hideLive = v),
+                        title: const Text('Hide live results until close'),
+                        subtitle: const Text(
+                          'Recommended. Prevents strategic timing of the close.',
+                        ),
+                        tileColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 48,
+                        child: ElevatedButton.icon(
+                          onPressed: _submitting ? null : _onCreate,
+                          icon: _submitting
+                              ? const SizedBox(
+                                  height: 16, width: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.arrow_forward),
+                          label: const Text('Create draft and add candidates'),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-          // SliverPadding(
-          //     padding: const EdgeInsets.all(15.0),
-          //     sliver: SliverList(
-          //         delegate: SliverChildBuilderDelegate(
-          //             (BuildContext context, int index) {
-          //       return Obx(() => Container(
-          //             margin: const EdgeInsets.all(5.0),
-          //             decoration: BoxDecoration(
-          //                 color: Colors.white,
-          //                 borderRadius: BorderRadius.circular(10.0)),
-          //             child: ListTile(
-          //               leading: CircleAvatar(
-          //                 backgroundImage: AssetImage('assets/icons/user.jpeg'),
-          //               ),
-          //               title:
-          //                   Text(_electionController.candidates[index]['name']),
-          //               subtitle: Text(_electionController.candidates[index]
-          //                   ['description']),
-          //               trailing: IconButton(
-          //                   icon: Icon(
-          //                     Icons.delete,
-          //                     color: Colors.red,
-          //                   ),
-          //                   onPressed: null),
-          //             ),
-          //           ));
-          //     }, childCount: _electionController.candidates.length))),
-          SliverToBoxAdapter(
-            child: Container(
-              margin:
-                  const EdgeInsets.only(left: 55.0, bottom: 20.0, right: 55.0),
-              decoration: BoxDecoration(
-                  color: Colors.indigo[400],
-                  borderRadius: BorderRadius.circular(18.0)),
-              child: FlatButton.icon(
-                label: Text(
-                  'Continue',
-                  style: TextStyle(fontSize: 22.0, color: Colors.white),
-                ),
-                icon: Icon(
-                  Icons.next_plan,
-                  size: 32.0,
-                  color: Colors.white,
-                ),
-                onPressed: () async {
-                  await _electionController.createElection(
-                    _electionNameController.text,
-                    _electionDescriptionController.text,
-                    _electionStartDateController.text,
-                    _electionEndDateController.text,
-                  );
-                  // if (_creationResult == null) {
-                  //   Get.snackbar('PROCESSING ERROR',
-                  //       'Error while creating the election');
-                  // }
-                  // if (_creationResult != null) {
-                  //   print('Returned Value is $_creationResult');
-                  //   Get.to(AddCandidate(), arguments: _creationResult);
-                  // }
-
-                  // Get.to(AddVoteOptionWidget());
-                },
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

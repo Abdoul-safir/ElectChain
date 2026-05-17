@@ -1,30 +1,49 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility that Flutter provides. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:Electchain/main.dart';
-import 'package:Electchain/screens/screens.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:voting_system_app/models/election_model.dart';
+
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(ElectChain());
+  group('ElectionModel.fromJson', () {
+    test('parses a draft election row', () {
+      final model = ElectionModel.fromJson({
+        'id':                'a1b2c3d4-0000-0000-0000-000000000001',
+        'organization_id':   'b2c3d4e5-0000-0000-0000-000000000002',
+        'owner_id':          'c3d4e5f6-0000-0000-0000-000000000003',
+        'title':             'Annual board election',
+        'description':       'Pick a president',
+        'start_at':          '2026-06-01T09:00:00Z',
+        'end_at':            '2026-06-01T17:00:00Z',
+        'status':            'draft',
+        'hide_live_results': true,
+        'created_at':        '2026-05-18T12:00:00Z',
+      });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+      expect(model.title,           equals('Annual board election'));
+      expect(model.isDraft,         isTrue);
+      expect(model.isOpen,          isFalse);
+      expect(model.isClosed,        isFalse);
+      expect(model.hideLiveResults, isTrue);
+    });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    test('parses a closed election with final_results', () {
+      final model = ElectionModel.fromJson({
+        'id':                'a1b2c3d4-0000-0000-0000-000000000001',
+        'organization_id':   'b2c3d4e5-0000-0000-0000-000000000002',
+        'owner_id':          'c3d4e5f6-0000-0000-0000-000000000003',
+        'title':             'Test',
+        'start_at':          '2026-06-01T09:00:00Z',
+        'end_at':            '2026-06-01T17:00:00Z',
+        'status':            'closed',
+        'hide_live_results': true,
+        'closed_at':         '2026-06-01T17:05:00Z',
+        'final_results':     {'cand1': {'name': 'Alice', 'vote_count': 42}},
+        'total_votes':       42,
+        'created_at':        '2026-05-18T12:00:00Z',
+      });
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+      expect(model.isClosed,    isTrue);
+      expect(model.totalVotes,  equals(42));
+      expect(model.finalResults, isNotNull);
+    });
   });
 }

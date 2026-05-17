@@ -1,269 +1,195 @@
-import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:Electchain/widgets/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:Electchain/controllers/controllers.dart';
-import 'package:Electchain/services/database.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 
-class AddVoteOptionWidget extends StatefulWidget {
+import '../controllers/election_controller.dart';
+import '../models/election_model.dart';
+import '../services/storage_service.dart';
+import '../widgets/input_field.dart';
+
+class AddVoteOptionScreen extends StatefulWidget {
+  final ElectionModel election;
+
+  const AddVoteOptionScreen({super.key, required this.election});
+
   @override
-  _AddVoteOptionWidgetState createState() => _AddVoteOptionWidgetState();
+  State<AddVoteOptionScreen> createState() => _AddVoteOptionScreenState();
 }
 
-class _AddVoteOptionWidgetState extends State<AddVoteOptionWidget> {
-  var arguments = Get.arguments;
-  File _imagePicked;
-  final FirebaseStorage _storage = FirebaseStorage.instance;
-  UploadTask _uploadTask;
-  double progressPercent = 0.0;
-  var imgURL;
-  var futureImgURL;
+class _AddVoteOptionScreenState extends State<AddVoteOptionScreen> {
+  final _formKey  = GlobalKey<FormState>();
+  final _nameCtrl = TextEditingController();
+  final _descCtrl = TextEditingController();
+
+  Uint8List? _pickedBytes;
+  String?    _pickedName;
+  String?    _pickedMime;
+  bool       _submitting = false;
+
+  late final ElectionController _controller;
+
   @override
   void initState() {
     super.initState();
-    arguments = arguments ?? Get.arguments;
+    _controller = Get.find<ElectionController>();
   }
 
-  void startUpload() async {
-    String filePath = "election_pics/${DateTime.now()}.png";
-    var reference = _storage.ref().child(filePath);
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _descCtrl.dispose();
+    super.dispose();
+  }
 
+  Future<void> _pickImage(ImageSource source) async {
+    Get.back(); // close the bottom sheet
+    final XFile? picked = await ImagePicker().pickImage(
+      source: source,
+      maxHeight: 600,
+      maxWidth: 600,
+      imageQuality: 85,
+    );
+    if (picked == null) return;
+    final bytes = await picked.readAsBytes();
     setState(() {
-      _uploadTask = reference.putFile(_imagePicked);
-      _uploadTask.then((snapshot) {
-        setState(() {
-          snapshot.ref.getDownloadURL().then((_imgURL) => imgURL = _imgURL);
-          futureImgURL = Future.value(snapshot.ref.getDownloadURL());
-          Get.back(canPop: false);
-        });
-      });
+      _pickedBytes = bytes;
+      _pickedName  = picked.name;
+      _pickedMime  = picked.mimeType ?? 'image/jpeg';
     });
   }
 
-  Future<void> pickImage(ImageSource source) async {
-    PickedFile selectedImage = await ImagePicker().getImage(
-        source: source, maxHeight: 300.0, maxWidth: 300.0, imageQuality: 100);
-    setState(() {
-      if (selectedImage != null) {
-        _imagePicked = File(selectedImage.path);
-        //Navigator.pop(context);
-        Get.dialog(
-            AlertDialog(
-              // contentPadding: const EdgeInsets.only(top: 200.0, bottom: 200.0),
-              title: Text("Candidate Image Upload"),
-              content: Container(
-                height: 320.0,
-                child: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Image.file(
-                        _imagePicked,
-                        filterQuality: FilterQuality.high,
-                        height: 250,
-                        width: 250,
-                      ),
-                      SizedBox(height: 20.0),
-                      _uploadTask != null
-                          ? StreamBuilder(
-                              stream: _uploadTask.snapshotEvents,
-                              builder: (context, snapshot) {
-                                _uploadTask.snapshotEvents
-                                    .listen((TaskSnapshot snapshot) {
-                                  setState(() {
-                                    progressPercent =
-                                        snapshot.bytesTransferred.toDouble() /
-                                            snapshot.totalBytes.toDouble();
-                                  });
-                                });
+  void _openPickSheet() {
+    Get.bottomSheet(
+      Container(
+        color: Colors.white,
+        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          children: [
+            ElevatedButton.icon(
+              onPressed: () => _pickImage(ImageSource.gallery),
+              icon: const Icon(Icons.image_outlined),
+              label: const Text('Gallery'),
+            ),
+            ElevatedButton.icon(
+              onPressed: () => _pickImage(ImageSource.camera),
+              icon: const Icon(Icons.camera_enhance),
+              label: const Text('Camera'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
-                                return Column(
+  Future<void> _onSubmit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _submitting = true);
+
+    String? avatarUrl;
+    try {
+      if (_pickedBytes != null) {
+        avatarUrl = await StorageService.instance.uploadCandidateImage(
+          electionId:  widget.election.id,
+          fileName:    _pickedName ?? 'candidate.jpg',
+          bytes:       _pickedBytes!,
+          contentType: _pickedMime ?? 'image/jpeg',
+        );
+      }
+    } catch (e) {
+      if (mounted) setState(() => _submitting = false);
+      Get.snackbar('Image upload failed', e.toString());
+      return;
+    }
+
+    final candidate = await _controller.addCandidate(
+      electionId:  widget.election.id,
+      name:        _nameCtrl.text.trim(),
+      description: _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
+      avatarUrl:   avatarUrl,
+    );
+
+    if (mounted) setState(() => _submitting = false);
+    if (candidate != null && mounted) Get.back();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.indigo[100],
+      appBar: AppBar(
+        title: const Text('Add candidate'),
+        backgroundColor: Colors.indigo,
+        foregroundColor: Colors.white,
+      ),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Form(
+                key: _formKey,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      InkWell(
+                        onTap: _openPickSheet,
+                        child: CircleAvatar(
+                          radius: 70,
+                          backgroundColor: Colors.white,
+                          backgroundImage: _pickedBytes == null
+                              ? null
+                              : MemoryImage(_pickedBytes!),
+                          child: _pickedBytes != null
+                              ? null
+                              : const Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    Padding(
-                                      padding: const EdgeInsets.only(
-                                          top: 10.0, left: 45.0, right: 45.0),
-                                      child: LinearProgressIndicator(
-                                          semanticsLabel:
-                                              "${(progressPercent * 100).toString()} % uploaded...",
-                                          minHeight: 10.0,
-                                          value: progressPercent * 100),
-                                    ),
-                                    SizedBox(
-                                      height: 15.0,
-                                    ),
-                                    Text(
-                                      "${(progressPercent * 100).toString()} % uploaded...",
-                                      style: TextStyle(
-                                          color: Colors.black54,
-                                          fontSize: 18.0,
-                                          fontWeight: FontWeight.bold),
-                                    )
+                                    Icon(Icons.account_circle, size: 72,
+                                        color: Colors.indigo),
+                                    Text('Add photo'),
                                   ],
-                                );
-                              })
-                          : ElevatedButton.icon(
-                              onPressed: () {
-                                startUpload();
-                              },
-                              icon: Icon(Icons.upload_file),
-                              label: Text("Upload Image")),
+                                ),
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      InputField(
+                        controller: _nameCtrl,
+                        hintText: 'Candidate name',
+                        prefixIcon: Icons.person,
+                        minLength: 2,
+                      ),
+                      InputField(
+                        controller: _descCtrl,
+                        hintText: 'Short statement (optional)',
+                        prefixIcon: Icons.edit,
+                        type: TextInputType.multiline,
+                        required: false,
+                      ),
+                      const SizedBox(height: 24),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 48,
+                        child: ElevatedButton.icon(
+                          onPressed: _submitting ? null : _onSubmit,
+                          icon: _submitting
+                              ? const SizedBox(
+                                  height: 16, width: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.check),
+                          label: const Text('Save candidate'),
+                        ),
+                      ),
                     ],
                   ),
                 ),
               ),
             ),
-            arguments: Get.arguments);
-      } else {
-        Get.snackbar("ERROR", "No Image selected");
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    var _candidateNameController = TextEditingController();
-    var _candidateDescriptionController = TextEditingController();
-    Get.put(ElectionController());
-
-    return Scaffold(
-      backgroundColor: Colors.indigo[100],
-      body: SingleChildScrollView(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 50.0),
-              child: Center(
-                child: Image(
-                  image: AssetImage('assets/icons/logo.png'),
-                  height: 80.0,
-                  width: 300.0,
-                ),
-              ),
-            ),
-            SizedBox(
-              height: 10.0,
-            ),
-            Text(
-              "ADD OPTION OR CANDIDATE",
-              style: TextStyle(
-                  fontSize: 28.0,
-                  color: Colors.indigo,
-                  fontWeight: FontWeight.bold),
-            ),
-            Divider(),
-            InkWell(
-              onTap: () {
-                Get.bottomSheet(
-                    Container(
-                      color: Colors.white,
-                      height: 70.0,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          ElevatedButton.icon(
-                              onPressed: () {
-                                ImageSource _source = ImageSource.gallery;
-                                pickImage(_source);
-                              },
-                              icon: Icon(
-                                Icons.image_outlined,
-                                color: Colors.red,
-                              ),
-                              label: Text("Pick from Gallery")),
-                          ElevatedButton.icon(
-                              onPressed: () {
-                                ImageSource _source = ImageSource.camera;
-                                pickImage(_source);
-                              },
-                              icon: Icon(
-                                Icons.camera_enhance,
-                                color: Colors.green,
-                              ),
-                              label: Text("Take picture with Camera"))
-                        ],
-                      ),
-                    ),
-                    settings: RouteSettings(arguments: Get.arguments));
-                setState(() {
-                  _imagePicked = null;
-                });
-              },
-              child: FutureBuilder(
-                  future: Future.value(futureImgURL),
-                  builder: (context, state) {
-                    if (state.hasData) {
-                      return CircleAvatar(
-                        backgroundImage: NetworkImage(state.data),
-                        radius: 80.0,
-                      );
-                    }
-                    return CircleAvatar(
-                      child: Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Center(
-                              child: Icon(
-                                Icons.account_circle,
-                                size: 84.0,
-                              ),
-                            ),
-                            Center(
-                              child: Text("Add Image"),
-                            )
-                          ],
-                        ),
-                      ),
-                      radius: 80.0,
-                    );
-                  }),
-            ),
-            SizedBox(
-              height: 40.0,
-            ),
-            InputField(
-              prefixIcon: Icons.person,
-              hintText: 'Candidate\'s names',
-              controller: _candidateNameController,
-              obscure: false,
-            ),
-            InputField(
-              prefixIcon: Icons.edit,
-              hintText: 'Candidates\'s description',
-              controller: _candidateDescriptionController,
-              obscure: false,
-            ),
-          ],
-        ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        backgroundColor: Colors.indigo,
-        onPressed: () async {
-          print("Arrrrrrrrguments befor calling database: $arguments");
-          print("Get befor calling database: ${arguments[0].id.toString()}");
-          // imgURL = imgURL == null
-          //     ? "gs://electchain-8ea68.appspot.com/avatar.jpg"
-          //     : imgURL;
-          imgURL = imgURL ??
-              "electchain-8ea68.appspot.com/election_pics/2021-01-31 16:55:57.176426.png";
-          print("URRRRRRRRRRRRL $imgURL");
-          var result = await DataBase().addCandidate(
-              arguments[0].id.toString(),
-              imgURL,
-              _candidateNameController.text,
-              _candidateDescriptionController.text);
-
-          if (result) {
-            Get.back();
-          }
-        },
-        child: Icon(
-          Icons.check_circle,
-          color: Colors.green,
+          ),
         ),
       ),
     );

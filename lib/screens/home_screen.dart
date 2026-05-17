@@ -1,263 +1,313 @@
-import 'package:Electchain/config/styles.dart';
-import 'package:Electchain/controllers/controllers.dart';
-import 'package:Electchain/models/models.dart';
-import 'package:Electchain/screens/screens.dart';
-import 'package:Electchain/screens/user_elections.dart';
-import 'package:Electchain/services/database.dart';
-import 'package:Electchain/widgets/widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:flutter_easyloading/flutter_easyloading.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:intl/intl.dart';
+
+import '../controllers/auth_controller.dart';
+import '../controllers/election_controller.dart';
+import '../models/election_model.dart';
+import 'add_candidate.dart';
+import 'cast_vote.dart';
+import 'create_vote.dart';
+import 'vote_dashboard.dart';
 
 class ElectChain extends StatefulWidget {
+  const ElectChain({super.key});
+
   @override
-  _ElectChainState createState() => _ElectChainState();
+  State<ElectChain> createState() => _ElectChainState();
 }
 
-class _ElectChainState extends State<ElectChain> {
-  final GlobalKey _scafflofKey = GlobalKey();
+class _ElectChainState extends State<ElectChain> with SingleTickerProviderStateMixin {
+  late final TabController _tabs;
+  late final ElectionController _elections;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(length: 2, vsync: this);
+    _elections = Get.isRegistered<ElectionController>()
+        ? Get.find<ElectionController>()
+        : Get.put(ElectionController(), permanent: true);
+    _elections.refreshAll();
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.indigo[100],
-      key: _scafflofKey,
+      backgroundColor: Colors.indigo[50],
       appBar: AppBar(
-        //  leading: IconButton(
-        //   icon: Icon(Icons.dashboard),
-        //  onPressed: () {
-        //     Scaffold.of(context).openDrawer();
-        // }),
-        flexibleSpace: Container(
-          decoration: BoxDecoration(
-              gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: <Color>[Colors.indigo, Colors.blue])),
-        ),
-        elevation: 0.0,
-        title: RichText(
-          text: TextSpan(children: [
-            TextSpan(
-                text: 'ELECT',
-                style: GoogleFonts.gugi(
-                    color: Colors.pink[300],
-                    fontSize: 18.0,
-                    fontWeight: FontWeight.bold)),
-            TextSpan(
-                text: 'CHAIN',
-                style: GoogleFonts.gugi(
-                    fontSize: 18.0, fontWeight: FontWeight.bold))
-          ]),
-        ),
+        backgroundColor: Colors.indigo,
+        foregroundColor: Colors.white,
+        title: const Text('VotingSystem'),
         actions: [
-          // ignore: missing_required_param
-
           IconButton(
-              color: Colors.white,
-              icon: Icon(Icons.how_to_vote_rounded),
-              onPressed: () {}),
-          Container(
-            decoration: BoxDecoration(shape: BoxShape.circle),
-            child: IconButton(
-                color: Colors.white,
-                icon: Icon(Icons.info_outline_rounded),
-                onPressed: () {
-                  showAboutDialog(
-                      context: context,
-                      applicationVersion: '^1.0.0',
-                      applicationIcon: CircleAvatar(
-                        radius: 30.0,
-                        backgroundColor: Colors.transparent,
-                        backgroundImage: AssetImage('assets/icons/icon.png'),
-                      ),
-                      applicationName: 'ElectChain',
-                      applicationLegalese: 'Brave Tech Solutions');
-                }),
+            tooltip: 'Sign out',
+            icon: const Icon(Icons.logout),
+            onPressed: () => Get.find<AuthController>().signOut(),
           ),
         ],
-      ),
-      body: HomeScreen(),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => Get.to(NewVote()),
-        child: Container(
-          decoration: BoxStyles.gradientBox,
-          child: IconButton(
-              icon: Icon(Icons.how_to_vote_rounded),
-              onPressed: () => print('How to vote')),
+        bottom: TabBar(
+          controller: _tabs,
+          indicatorColor: Colors.white,
+          tabs: const [
+            Tab(icon: Icon(Icons.how_to_vote), text: 'Vote'),
+            Tab(icon: Icon(Icons.admin_panel_settings), text: 'My elections'),
+          ],
         ),
       ),
-      drawer: CustomDrawer(),
+      body: RefreshIndicator(
+        onRefresh: _elections.refreshAll,
+        child: TabBarView(
+          controller: _tabs,
+          children: const [
+            _InvitedTab(),
+            _OwnedTab(),
+          ],
+        ),
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: Colors.indigo,
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.add),
+        label: const Text('New election'),
+        onPressed: () async {
+          await Get.to(() => const NewVote());
+          _elections.refreshAll();
+        },
+      ),
     );
   }
 }
 
-class HomeScreen extends StatefulWidget {
-  @override
-  _HomeScreenState createState() => _HomeScreenState();
-}
+// ---------------------------------------------------------------------------
+// Tab: elections the user has been invited to (voter view).
+// ---------------------------------------------------------------------------
 
-class _HomeScreenState extends State<HomeScreen> {
-  TextEditingController _electionAccessCodeController = TextEditingController();
+class _InvitedTab extends StatelessWidget {
+  const _InvitedTab();
+
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(0.0, 12.0, 0.0, 10.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            // SizedBox(height: 30.0),
-            Text(
-              "ENTER A VOTE CODE",
-              style: TextStyle(
-                  fontSize: 30.0,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.indigo),
-            ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Container(
-                    width: MediaQuery.of(context).size.width * 0.60,
-                    height: 50.0,
-                    margin: const EdgeInsets.only(top: 20.0),
-                    decoration: BoxDecoration(
-                        color: Colors.grey[300],
-                        borderRadius: BorderRadius.circular(18.0)),
-                    child: Form(
-                      key: GlobalKey<FormState>(),
-                      child: TextFormField(
-                        controller: _electionAccessCodeController,
-                        keyboardType: TextInputType.text,
-                        style: TextStyle(
-                          fontSize: 22.0,
-                          color: Colors.indigo,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        decoration: InputDecoration(
-                          fillColor: Colors.white,
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(18.0)),
-                          hintText: "Enter the election code",
-                          hintStyle: TextStyle(
-                              fontSize: 16.0, fontWeight: FontWeight.normal),
-                          prefixIcon: Icon(
-                            Icons.lock,
-                          ),
-                        ),
-                      ),
-                    )),
-                Container(
-                  margin: const EdgeInsets.only(top: 20.0, left: 5.0),
-                  decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(18.0),
-                      gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [Colors.indigo, Colors.blue])),
-                  child: FlatButton.icon(
-                      height: 40.0,
-                      onPressed: () async {
-                        FirebaseFirestore _firestore =
-                            FirebaseFirestore.instance;
-                        List<UserModel> allUsers = List<UserModel>();
-                        List<ElectionModel> allElections =
-                            List<ElectionModel>();
-                        var usersQuerySnap =
-                            _firestore.collection("users").get();
-                        usersQuerySnap.then((usersQuery) {
-                          var _allUsers = usersQuery.docs
-                              .map((_user) => Get.find<UserController>()
-                                  .fromDocumentSnapshot(_user))
-                              .toList();
+    final controller = Get.find<ElectionController>();
+    return Obx(() {
+      final all = controller.invitedElections;
+      if (all.isEmpty) {
+        return const _EmptyState(
+          icon: Icons.inbox,
+          title: 'No invitations yet',
+          subtitle: 'When an organizer invites you with this email, the election will appear here.',
+        );
+      }
+      return ListView.separated(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+        physics: const AlwaysScrollableScrollPhysics(),
+        itemCount: all.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 10),
+        itemBuilder: (context, index) {
+          final e = all[index];
+          final voted = controller.hasVoted(e.id);
+          return _ElectionCard(
+            election: e,
+            trailing: _voterBadge(e, voted),
+            onTap: () => _handleVoterTap(e, voted),
+          );
+        },
+      );
+    });
+  }
 
-                          _allUsers.forEach((user) {
-                            print(user.email);
-                            _firestore
-                                .collection("users")
-                                .doc(user.id)
-                                .collection("elections")
-                                .get()
-                                .then((_userElectionsSnap) {
-                              var userElections = _userElectionsSnap.docs
-                                  .map((_election) =>
-                                      Get.find<ElectionController>()
-                                          .fromDocumentSnapshot(_election))
-                                  .toList();
-                              userElections.forEach((element) {
-                                allElections.add(element);
-                              });
-                              allElections.forEach((election) {
-                                if (election.accessCode ==
-                                    _electionAccessCodeController.text) {
-                                  print(
-                                      "Election found ${election.accessCode}");
-                                  Get.to(CastVote(), arguments: election);
-                                }
-                              });
-                            });
-                          });
-                          //print("All elections $allElections");
-                        });
-                      },
-                      icon: Icon(
-                        Icons.check_circle,
-                        color: Colors.white,
-                      ),
-                      label: Text(
-                        "Validate",
-                        style: TextStyle(color: Colors.white, fontSize: 20.0),
-                      )),
-                )
-              ],
-            ),
-            SizedBox(
-              height: 40.0,
-            ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                GestureDetector(
-                  onTap: () {
-                    Get.to(NewVote());
-                  },
-                  child: ActionBox(
-                    action: "Create Election",
-                    description: "Create a new vote",
-                    image: Icons.how_to_vote,
-                  ),
-                ),
-                ActionBox(
-                    action: "Poll",
-                    description: "Create a new poll",
-                    image: Icons.poll),
-              ],
-            ),
+  Widget _voterBadge(ElectionModel e, bool voted) {
+    if (voted)            return const _Badge(label: 'Voted',    color: Colors.green);
+    if (e.isClosed)       return const _Badge(label: 'Closed',   color: Colors.grey);
+    if (e.isOpen)         return const _Badge(label: 'Vote now', color: Colors.indigo);
+    return                       const _Badge(label: 'Pending',  color: Colors.orange);
+  }
 
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                InkWell(
-                  onTap: () => Get.to(UserElections()),
-                  child: ActionBox(
-                    action: "My Elections",
-                    description: "Create a new vote",
-                    image: Icons.ballot,
-                  ),
+  void _handleVoterTap(ElectionModel e, bool voted) {
+    if (voted) {
+      Get.snackbar('Already voted',
+          'You have already voted in this election. Results appear once it closes.',
+          snackPosition: SnackPosition.BOTTOM);
+      return;
+    }
+    if (!e.isOpen) {
+      Get.snackbar('Not open yet',
+          'Voting opens ${DateFormat('yyyy-MM-dd HH:mm').format(e.startAt.toLocal())}.',
+          snackPosition: SnackPosition.BOTTOM);
+      return;
+    }
+    Get.to(() => CastVote(election: e));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Tab: elections the user owns (organizer view).
+// ---------------------------------------------------------------------------
+
+class _OwnedTab extends StatelessWidget {
+  const _OwnedTab();
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = Get.find<ElectionController>();
+    return Obx(() {
+      final all = controller.myElections;
+      if (all.isEmpty) {
+        return const _EmptyState(
+          icon: Icons.add_box,
+          title: 'No elections yet',
+          subtitle: 'Tap “New election” to create one.',
+        );
+      }
+      return ListView.separated(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+        physics: const AlwaysScrollableScrollPhysics(),
+        itemCount: all.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 10),
+        itemBuilder: (context, index) {
+          final e = all[index];
+          return _ElectionCard(
+            election: e,
+            trailing: _ownerBadge(e),
+            onTap: () => _handleOwnerTap(e),
+          );
+        },
+      );
+    });
+  }
+
+  Widget _ownerBadge(ElectionModel e) {
+    if (e.isDraft)  return const _Badge(label: 'Draft',  color: Colors.orange);
+    if (e.isOpen)   return const _Badge(label: 'Open',   color: Colors.indigo);
+    return                  const _Badge(label: 'Closed', color: Colors.grey);
+  }
+
+  void _handleOwnerTap(ElectionModel e) {
+    if (e.isDraft) {
+      Get.to(() => AddCandidate(election: e));
+    } else {
+      Get.to(() => VoteDashboard(election: e));
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Shared widgets
+// ---------------------------------------------------------------------------
+
+class _ElectionCard extends StatelessWidget {
+  final ElectionModel election;
+  final Widget        trailing;
+  final VoidCallback  onTap;
+
+  const _ElectionCard({
+    required this.election,
+    required this.trailing,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fmt = DateFormat('yyyy-MM-dd HH:mm');
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(election.title,
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold)),
+                    if (election.description?.isNotEmpty ?? false) ...[
+                      const SizedBox(height: 2),
+                      Text(election.description!,
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.black54)),
+                    ],
+                    const SizedBox(height: 8),
+                    Text(
+                      '${fmt.format(election.startAt.toLocal())} → ${fmt.format(election.endAt.toLocal())}',
+                      style: const TextStyle(fontSize: 12, color: Colors.black54),
+                    ),
+                  ],
                 ),
-                ActionBox(
-                    action: "FAQ",
-                    description: "Create a new poll",
-                    image: Icons.description),
-              ],
-            ),
-          ],
+              ),
+              const SizedBox(width: 8),
+              trailing,
+            ],
+          ),
         ),
       ),
+    );
+  }
+}
+
+class _Badge extends StatelessWidget {
+  final String label;
+  final Color  color;
+
+  const _Badge({required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color, width: 1),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 12),
+      ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  final IconData icon;
+  final String   title;
+  final String   subtitle;
+
+  const _EmptyState({required this.icon, required this.title, required this.subtitle});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 80, 24, 24),
+          child: Column(
+            children: [
+              Icon(icon, size: 80, color: Colors.indigo.shade300),
+              const SizedBox(height: 16),
+              Text(title,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              Text(subtitle,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.black54)),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

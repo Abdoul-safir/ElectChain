@@ -1,13 +1,37 @@
 {
-    // Use IntelliSense to learn about possible attributes.
-    // Hover to view descriptions of existing attributes.
-    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
-    "version": "0.2.0",
-    "configurations": [
-        {
-            "name": "electchain",
-            "request": "launch",
-            "type": "dart"
-        }
-    ]
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "voting_system_app (debug)",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "toolArgs": [
+        "--dart-define=SUPABASE_URL=https://pnmcziprdfrrqqhzcica.supabase.co",
+        "--dart-define=SUPABASE_ANON_KEY=sb_publishable_n9KIXCcILjB_megIMboozw_8nDTBsXB"
+      ]
+    },
+    {
+      "name": "voting_system_app (profile)",
+      "request": "launch",
+      "type": "dart",
+      "flutterMode": "profile",
+      "program": "lib/main.dart",
+      "toolArgs": [
+        "--dart-define=SUPABASE_URL=https://pnmcziprdfrrqqhzcica.supabase.co",
+        "--dart-define=SUPABASE_ANON_KEY=sb_publishable_n9KIXCcILjB_megIMboozw_8nDTBsXB"
+      ]
+    },
+    {
+      "name": "voting_system_app (release)",
+      "request": "launch",
+      "type": "dart",
+      "flutterMode": "release",
+      "program": "lib/main.dart",
+      "toolArgs": [
+        "--dart-define=SUPABASE_URL=https://pnmcziprdfrrqqhzcica.supabase.co",
+        "--dart-define=SUPABASE_ANON_KEY=sb_publishable_n9KIXCcILjB_megIMboozw_8nDTBsXB"
+      ]
+    }
+  ]
 }
