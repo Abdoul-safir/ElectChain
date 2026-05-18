@@ -7,3 +7,5 @@ export 'add_vote_option_screen.dart';
 export 'cast_vote.dart';
 export 'vote_receipt.dart';
 export 'vote_dashboard.dart';
+export 'voter_management.dart';
+export 'voter_results.dart';

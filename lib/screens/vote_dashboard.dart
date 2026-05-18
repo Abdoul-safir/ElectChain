@@ -2,10 +2,13 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
+import 'package:printing/printing.dart';
 
 import '../controllers/election_controller.dart';
 import '../models/candidate_model.dart';
 import '../models/election_model.dart';
+import '../services/pdf_export_service.dart';
+import 'voter_management.dart';
 
 class VoteDashboard extends StatefulWidget {
   final ElectionModel election;
@@ -39,6 +42,20 @@ class _VoteDashboardState extends State<VoteDashboard> {
       _invitedCount = results[0];
       _voteCount    = results[1];
     });
+  }
+
+  Future<void> _onExportPdf(ElectionModel election) async {
+    try {
+      await Printing.layoutPdf(
+        name: 'election-${election.title}-results.pdf',
+        onLayout: (_) => PdfExportService.instance.buildElectionResults(
+          election:     election,
+          invitedCount: _invitedCount,
+        ),
+      );
+    } catch (e) {
+      Get.snackbar('Export failed', e.toString());
+    }
   }
 
   Future<void> _onClose() async {
@@ -79,6 +96,16 @@ class _VoteDashboardState extends State<VoteDashboard> {
         title: Text(widget.election.title),
         backgroundColor: Colors.indigo,
         foregroundColor: Colors.white,
+        actions: [
+          IconButton(
+            tooltip: 'Manage voters',
+            icon: const Icon(Icons.people),
+            onPressed: () {
+              Get.to(() => VoterManagement(election: widget.election))
+                  ?.then((_) => _refreshCounts());
+            },
+          ),
+        ],
       ),
       body: RefreshIndicator(
         onRefresh: _refreshCounts,
@@ -118,6 +145,21 @@ class _VoteDashboardState extends State<VoteDashboard> {
                       label: const Text('Close election and freeze results'),
                     ),
                   ),
+                if (election.isClosed) ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 52,
+                    child: ElevatedButton.icon(
+                      onPressed: () => _onExportPdf(election),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.indigo,
+                        foregroundColor: Colors.white,
+                      ),
+                      icon: const Icon(Icons.picture_as_pdf),
+                      label: const Text('Export results as PDF'),
+                    ),
+                  ),
+                ],
               ],
             );
           },

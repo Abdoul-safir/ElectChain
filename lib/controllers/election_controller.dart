@@ -260,20 +260,46 @@ class ElectionController extends GetxController {
     }
   }
 
-  Future<int> countInvitedVoters(String electionId) async {
-    final res = await _supabase
+  Future<List<Map<String, dynamic>>> listInvitedVoters(String electionId) async {
+    final rows = await _supabase
         .from('election_voters')
-        .count(CountOption.exact)
+        .select('invited_email, voter_id, invited_at, voted_at')
+        .eq('election_id', electionId)
+        .order('invited_at');
+    return (rows as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<bool> removeInvitation({
+    required String electionId,
+    required String email,
+  }) async {
+    try {
+      await _supabase
+          .from('election_voters')
+          .delete()
+          .eq('election_id', electionId)
+          .eq('invited_email', email.toLowerCase());
+      return true;
+    } on PostgrestException catch (e) {
+      Get.snackbar('Could not remove invitation', e.message);
+      return false;
+    }
+  }
+
+  Future<int> countInvitedVoters(String electionId) async {
+    final rows = await _supabase
+        .from('election_voters')
+        .select('election_id')
         .eq('election_id', electionId);
-    return res;
+    return (rows as List).length;
   }
 
   Future<int> countVotes(String electionId) async {
-    final res = await _supabase
+    final rows = await _supabase
         .from('votes')
-        .count(CountOption.exact)
+        .select('id')
         .eq('election_id', electionId);
-    return res;
+    return (rows as List).length;
   }
 
   // --------------------------------------------------------------------------

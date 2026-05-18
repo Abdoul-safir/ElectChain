@@ -9,6 +9,7 @@ import 'add_candidate.dart';
 import 'cast_vote.dart';
 import 'create_vote.dart';
 import 'vote_dashboard.dart';
+import 'voter_results.dart';
 
 class ElectChain extends StatefulWidget {
   const ElectChain({super.key});
@@ -130,10 +131,9 @@ class _InvitedTab extends StatelessWidget {
   }
 
   void _handleVoterTap(ElectionModel e, bool voted) {
-    if (voted) {
-      Get.snackbar('Already voted',
-          'You have already voted in this election. Results appear once it closes.',
-          snackPosition: SnackPosition.BOTTOM);
+    // Voted already, or election is closed → go to results (gated on close).
+    if (voted || e.isClosed) {
+      Get.to(() => VoterResults(election: e));
       return;
     }
     if (!e.isOpen) {

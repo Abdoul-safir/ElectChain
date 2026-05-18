@@ -3,7 +3,6 @@ import 'package:get/get.dart';
 
 import '../controllers/auth_controller.dart';
 import '../widgets/input_field.dart';
-import 'login.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -42,12 +41,19 @@ class _AuthScreenState extends State<AuthScreen> {
 
     if (mounted) setState(() => _submitting = false);
     if (ok) {
-      Get.snackbar(
-        'Check your email',
-        'We sent a verification link. Confirm your address, then sign in.',
-        snackPosition: SnackPosition.BOTTOM,
-      );
-      Get.off(() => const Login());
+      final auth = Get.find<AuthController>();
+      if (auth.isSignedIn) {
+        // Email confirmation is disabled — user is already signed in.
+        // Pop back to Root, which will rebuild to the home screen.
+        Get.back();
+      } else {
+        Get.snackbar(
+          'Check your email',
+          'We sent a verification link. Confirm your address, then sign in.',
+          snackPosition: SnackPosition.BOTTOM,
+        );
+        Get.back();
+      }
     }
   }
 
@@ -123,7 +129,7 @@ class _AuthScreenState extends State<AuthScreen> {
                     ),
                     const SizedBox(height: 16),
                     TextButton(
-                      onPressed: () => Get.off(() => const Login()),
+                      onPressed: () => Get.back(),
                       child: const Text(
                         'Already have an account? Sign in',
                         style: TextStyle(color: Colors.red, fontSize: 16),
