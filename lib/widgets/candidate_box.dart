@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_theme.dart';
+
 class CandidateBox extends StatelessWidget {
   final String? avatarUrl;
   final String  name;
@@ -20,55 +22,78 @@ class CandidateBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        height: height,
-        padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          border: selected
-              ? Border.all(color: Colors.indigo, width: 3)
-              : null,
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Colors.indigo.shade200, Colors.blue.shade100],
+    final hasUrl = avatarUrl?.isNotEmpty ?? false;
+    final radius = BorderRadius.circular(AppRadius.lg);
+
+    return Material(
+      color: Colors.transparent,
+      borderRadius: radius,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: radius,
+        child: Ink(
+          height: height,
+          decoration: BoxDecoration(
+            color: selected ? AppColors.primarySurface : AppColors.surface,
+            borderRadius: radius,
+            border: Border.all(
+              color: selected ? AppColors.primary : AppColors.border,
+              width: selected ? 1.5 : 1,
+            ),
           ),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: [
-            CircleAvatar(
-              radius: 36,
-              backgroundColor: Colors.white,
-              backgroundImage: (avatarUrl?.isNotEmpty ?? false)
-                  ? NetworkImage(avatarUrl!)
-                  : null,
-              child: (avatarUrl?.isEmpty ?? true)
-                  ? const Icon(Icons.person, size: 40, color: Colors.indigo)
-                  : null,
-            ),
-            Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.indigo,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md, AppSpacing.lg, AppSpacing.md, AppSpacing.md),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 64, height: 64,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppColors.primarySurface,
+                  image: hasUrl
+                      ? DecorationImage(
+                          image: NetworkImage(avatarUrl!), fit: BoxFit.cover)
+                      : null,
+                  border: Border.all(
+                    color: selected
+                        ? AppColors.primary
+                        : AppColors.border,
+                  ),
+                ),
+                child: hasUrl
+                    ? null
+                    : const Icon(Icons.person_outline_rounded,
+                        size: 32, color: AppColors.primary),
               ),
-            ),
-            if (description != null && description!.isNotEmpty)
+              const SizedBox(height: AppSpacing.md),
               Text(
-                description!,
-                maxLines: 2,
+                name,
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13),
+                style: const TextStyle(
+                  color: AppColors.textPrimary,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-          ],
+              if (description != null && description!.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  description!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textMuted,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );

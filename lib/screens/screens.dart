@@ -9,3 +9,5 @@ export 'vote_receipt.dart';
 export 'vote_dashboard.dart';
 export 'voter_management.dart';
 export 'voter_results.dart';
+export 'create_organization.dart';
+export 'organization_detail.dart';

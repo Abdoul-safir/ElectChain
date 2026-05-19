@@ -7,8 +7,7 @@
       "type": "dart",
       "program": "lib/main.dart",
       "toolArgs": [
-        "--dart-define=SUPABASE_URL=https://pnmcziprdfrrqqhzcica.supabase.co",
-        "--dart-define=SUPABASE_ANON_KEY=sb_publishable_n9KIXCcILjB_megIMboozw_8nDTBsXB"
+        "--dart-define-from-file=env/dev.json"
       ]
     },
     {
@@ -18,8 +17,7 @@
       "flutterMode": "profile",
       "program": "lib/main.dart",
       "toolArgs": [
-        "--dart-define=SUPABASE_URL=https://pnmcziprdfrrqqhzcica.supabase.co",
-        "--dart-define=SUPABASE_ANON_KEY=sb_publishable_n9KIXCcILjB_megIMboozw_8nDTBsXB"
+        "--dart-define-from-file=env/dev.json"
       ]
     },
     {
@@ -29,8 +27,7 @@
       "flutterMode": "release",
       "program": "lib/main.dart",
       "toolArgs": [
-        "--dart-define=SUPABASE_URL=https://pnmcziprdfrrqqhzcica.supabase.co",
-        "--dart-define=SUPABASE_ANON_KEY=sb_publishable_n9KIXCcILjB_megIMboozw_8nDTBsXB"
+        "--dart-define-from-file=env/dev.json"
       ]
     }
   ]

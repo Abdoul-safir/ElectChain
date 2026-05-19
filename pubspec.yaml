@@ -17,6 +17,11 @@ dependencies:
   supabase_flutter: ^2.5.6
 
   # State management & routing
+  flutter_bloc: ^8.1.6
+  bloc: ^8.1.4
+  equatable: ^2.0.5
+  go_router: ^14.6.2
+  # GetX is being phased out; only here until phase 7 of the BLoC migration completes.
   get: ^4.6.6
 
   # UI / utilities

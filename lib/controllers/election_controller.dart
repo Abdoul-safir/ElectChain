@@ -37,7 +37,7 @@ class ElectionController extends GetxController {
     final profile = Get.find<UserController>().user;
     final label   = (profile.name?.isNotEmpty ?? false)
         ? '${profile.name}\'s workspace'
-        : (profile.email ?? 'My') + ' workspace';
+        : '${profile.email ?? 'My'} workspace';
 
     final org = await _supabase
         .from('organizations')
@@ -64,6 +64,7 @@ class ElectionController extends GetxController {
     required DateTime startAt,
     required DateTime endAt,
     bool              hideLiveResults = true,
+    String?           organizationId,
   }) async {
     final uid = _uid;
     if (uid == null) {
@@ -71,7 +72,7 @@ class ElectionController extends GetxController {
       return null;
     }
 
-    final orgId = await ensureDefaultOrganization();
+    final orgId = organizationId ?? await ensureDefaultOrganization();
     if (orgId == null) return null;
 
     if (!endAt.isAfter(startAt)) {

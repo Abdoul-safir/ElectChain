@@ -11,7 +11,9 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>ElectChain</string>
+	<string>VotingSystem</string>
+	<key>CFBundleDisplayName</key>
+	<string>VotingSystem</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -41,5 +43,19 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<false/>
+
+	<!-- image_picker permissions. Required strings; iOS rejects the app at install otherwise. -->
+	<key>NSCameraUsageDescription</key>
+	<string>VotingSystem needs camera access so you can take a profile or candidate photo.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>VotingSystem needs photo library access so you can pick a profile or candidate photo.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>VotingSystem can save election result PDFs to your photo library.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>VotingSystem does not record audio; this entry exists only to satisfy image_picker on older iOS.</string>
+
+	<!-- Embedded view support (needed by some Flutter plugins on iOS) -->
+	<key>io.flutter.embedded_views_preview</key>
+	<true/>
 </dict>
 </plist>

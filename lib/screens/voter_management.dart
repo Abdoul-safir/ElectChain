@@ -5,16 +5,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../controllers/election_controller.dart';
 import '../models/election_model.dart';
+import '../theme/app_theme.dart';
+import '../widgets/widgets.dart';
 
-/// Organizer-only screen for managing the voter roster of an election.
-///
-/// Shows each invited voter with one of three statuses:
-///   - Voted     (election_voters.voted_at is non-null)
-///   - Signed up (voter_id is non-null but voted_at is null)
-///   - Invited   (voter_id is null — the voter hasn't created an account yet)
-///
-/// Never reveals which candidate any voter chose. The cast_vote SECURITY DEFINER
-/// function stamps voted_at; the votes table itself stays unreadable.
 class VoterManagement extends StatefulWidget {
   final ElectionModel election;
 
@@ -53,23 +46,28 @@ class _VoterManagementState extends State<VoterManagement> {
 
   Future<void> _onAddVoter() async {
     final controller = TextEditingController();
-    final email = await Get.dialog<String>(
-      AlertDialog(
+    final email = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
         title: const Text('Add a voter'),
         content: TextField(
           controller: controller,
           autofocus: true,
           keyboardType: TextInputType.emailAddress,
           decoration: const InputDecoration(
+            labelText: 'Email',
             hintText: 'voter@example.com',
-            border: OutlineInputBorder(),
+            prefixIcon: Icon(Icons.mail_outline_rounded),
           ),
-          onSubmitted: (v) => Get.back(result: v.trim()),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
         ),
         actions: [
-          TextButton(onPressed: () => Get.back<String>(), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
           ElevatedButton(
-            onPressed: () => Get.back(result: controller.text.trim()),
+            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
             child: const Text('Add'),
           ),
         ],
@@ -82,7 +80,8 @@ class _VoterManagementState extends State<VoterManagement> {
       emails:     [email],
     );
     if (added == 0) {
-      Get.snackbar('No invitation added', 'Email may be invalid or already invited.');
+      Get.snackbar('No invitation added',
+          'Email may be invalid or already invited.');
     } else {
       Get.snackbar('Invitation added', email);
       _refresh();
@@ -92,18 +91,24 @@ class _VoterManagementState extends State<VoterManagement> {
   Future<void> _onRemove(String email, bool hasVoted) async {
     if (hasVoted) {
       Get.snackbar('Cannot remove',
-          'This voter has already cast a ballot. Removing them now would corrupt the count.');
+          'This voter has already cast a ballot.');
       return;
     }
-    final confirm = await Get.dialog<bool>(
-      AlertDialog(
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
         title: const Text('Remove invitation?'),
-        content: Text('Remove $email from this election? They will not be able to vote.'),
+        content: Text(
+          'Remove $email from this election? They will not be able to vote.',
+        ),
         actions: [
-          TextButton(onPressed: () => Get.back(result: false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () => Get.back(result: true),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Remove'),
           ),
         ],
@@ -119,17 +124,22 @@ class _VoterManagementState extends State<VoterManagement> {
   }
 
   Future<void> _onSendReminder() async {
-    final confirm = await Get.dialog<bool>(
-      AlertDialog(
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
         title: const Text('Send reminders?'),
         content: const Text(
-          'Send an email to every invited voter who has not yet cast a ballot. '
-          'Requires RESEND_API_KEY and REMINDER_FROM_EMAIL secrets to be set '
-          'on the send-reminder Edge Function.',
+          'Send an email to every invited voter who has not yet cast a ballot.',
         ),
         actions: [
-          TextButton(onPressed: () => Get.back(result: false), child: const Text('Cancel')),
-          ElevatedButton(onPressed: () => Get.back(result: true), child: const Text('Send')),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Send'),
+          ),
         ],
       ),
     );
@@ -143,7 +153,8 @@ class _VoterManagementState extends State<VoterManagement> {
         'send-reminder',
         body: {'election_id': widget.election.id},
       );
-      final data = res.data is Map ? Map<String, dynamic>.from(res.data as Map) : {};
+      final data = res.data is Map
+          ? Map<String, dynamic>.from(res.data as Map) : {};
       final err  = data['error'] as String?;
 
       if (err != null) {
@@ -164,7 +175,8 @@ class _VoterManagementState extends State<VoterManagement> {
             snackPosition: SnackPosition.BOTTOM);
       }
     } on FunctionException catch (e) {
-      Get.snackbar('Reminder failed', _humanizeFunctionError(e.details?.toString() ?? e.toString()),
+      Get.snackbar('Reminder failed',
+          _humanizeFunctionError(e.details?.toString() ?? e.toString()),
           snackPosition: SnackPosition.BOTTOM);
     } catch (e) {
       Get.snackbar('Reminder failed', e.toString(),
@@ -175,10 +187,10 @@ class _VoterManagementState extends State<VoterManagement> {
   String _humanizeFunctionError(String code) => switch (code) {
         'email_provider_not_configured' =>
             'Set RESEND_API_KEY and REMINDER_FROM_EMAIL on the Edge Function first.',
-        'not_owner'            => 'Only the election owner can send reminders.',
-        'election_not_found'   => 'Election no longer exists.',
-        'unauthenticated'      => 'Session expired. Please sign in again.',
-        _                      => code,
+        'not_owner'          => 'Only the election owner can send reminders.',
+        'election_not_found' => 'Election no longer exists.',
+        'unauthenticated'    => 'Session expired. Please sign in again.',
+        _                    => code,
       };
 
   @override
@@ -190,108 +202,113 @@ class _VoterManagementState extends State<VoterManagement> {
     return Scaffold(
       appBar: AppBar(
         title: Text('Voters · ${widget.election.title}'),
-        backgroundColor: Colors.indigo,
-        foregroundColor: Colors.white,
         actions: [
           IconButton(
             tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Icons.refresh_rounded),
             onPressed: _refresh,
           ),
         ],
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                Expanded(child: _Metric(icon: Icons.mail,        label: 'Invited',  value: '$invited')),
-                const SizedBox(width: 8),
-                Expanded(child: _Metric(icon: Icons.check_circle, label: 'Voted',    value: '$voted', color: Colors.green)),
-                const SizedBox(width: 8),
-                Expanded(child: _Metric(icon: Icons.schedule,    label: 'Pending',  value: '$pending', color: Colors.orange)),
-              ],
-            ),
-          ),
-          if (pending > 0 && widget.election.isOpen)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _onSendReminder,
-                  icon: const Icon(Icons.send),
-                  label: Text('Send reminder to $pending non-voters'),
-                ),
-              ),
-            ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _voters.isEmpty
-                    ? const _Empty()
-                    : RefreshIndicator(
-                        onRefresh: _refresh,
-                        child: ListView.separated(
-                          padding: const EdgeInsets.all(12),
-                          itemCount: _voters.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 6),
-                          itemBuilder: (context, index) =>
-                              _VoterTile(
-                                row:        _voters[index],
-                                onRemove:   _onRemove,
-                              ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _refresh,
+              color: AppColors.primary,
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, AppSpacing.sm),
+                      child: Row(
+                        children: [
+                          Expanded(child: AppMetricCard(
+                            icon: Icons.mail_outline_rounded,
+                            label: 'Invited',
+                            value: '$invited',
+                          )),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(child: AppMetricCard(
+                            icon: Icons.check_circle_outline_rounded,
+                            label: 'Voted',
+                            value: '$voted',
+                            accent: AppColors.success,
+                          )),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(child: AppMetricCard(
+                            icon: Icons.schedule_rounded,
+                            label: 'Pending',
+                            value: '$pending',
+                            accent: AppColors.warning,
+                          )),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (pending > 0 && widget.election.isOpen)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.lg, AppSpacing.xs, AppSpacing.lg, AppSpacing.sm),
+                        child: OutlinedButton.icon(
+                          onPressed: _onSendReminder,
+                          icon: const Icon(Icons.send_outlined),
+                          label: Text('Send reminder to $pending non-voter${pending == 1 ? '' : 's'}'),
                         ),
                       ),
-          ),
-        ],
-      ),
+                    ),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, AppSpacing.sm),
+                      child: AppSectionTitle(
+                        title: 'Voter roster',
+                        subtitle: invited == 0
+                            ? 'No voters yet'
+                            : '$invited invited · $voted voted · $pending pending',
+                      ),
+                    ),
+                  ),
+                  if (_voters.isEmpty)
+                    const SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: AppEmptyState(
+                        icon: Icons.mail_outline_rounded,
+                        title: 'No voters invited yet',
+                        message:
+                          'Tap "Add voter" to invite people one at a time, '
+                          'or use the bulk CSV import from the election setup screen.',
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.lg, AppSpacing.xs, AppSpacing.lg, 110),
+                      sliver: SliverList.separated(
+                        itemCount: _voters.length,
+                        separatorBuilder: (_, __) =>
+                            const SizedBox(height: AppSpacing.sm),
+                        itemBuilder: (context, index) => _VoterTile(
+                          row: _voters[index],
+                          onRemove: _onRemove,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
       floatingActionButton: widget.election.isClosed
           ? null
           : FloatingActionButton.extended(
-              backgroundColor: Colors.indigo,
+              backgroundColor: AppColors.primary,
               foregroundColor: Colors.white,
-              icon: const Icon(Icons.person_add),
+              elevation: 1,
+              icon: const Icon(Icons.person_add_alt_1_rounded),
               label: const Text('Add voter'),
               onPressed: _onAddVoter,
             ),
-    );
-  }
-}
-
-class _Metric extends StatelessWidget {
-  final IconData icon;
-  final String   label;
-  final String   value;
-  final Color?   color;
-
-  const _Metric({
-    required this.icon,
-    required this.label,
-    required this.value,
-    this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = color ?? Colors.indigo;
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: c, size: 18),
-          const SizedBox(height: 4),
-          Text(label, style: const TextStyle(fontSize: 11, color: Colors.black54)),
-          Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-        ],
-      ),
     );
   }
 }
@@ -308,78 +325,85 @@ class _VoterTile extends StatelessWidget {
     final hasVoted  = row['voted_at'] != null;
     final signedUp  = row['voter_id'] != null;
     final invitedAt = DateTime.parse(row['invited_at'] as String).toLocal();
-    final fmt       = DateFormat('yyyy-MM-dd HH:mm');
+    final fmt       = DateFormat('d MMM y, HH:mm');
 
-    final (label, color, icon) = hasVoted
-        ? ('Voted',     Colors.green,    Icons.check_circle)
+    final (badge, leadingIcon) = hasVoted
+        ? (
+            const AppStatusBadge(
+              kind: AppStatusKind.success,
+              icon: Icons.check_rounded,
+              label: 'Voted',
+            ),
+            Icons.check_circle_outline_rounded,
+          )
         : signedUp
-            ? ('Signed up', Colors.indigo, Icons.person)
-            : ('Invited',   Colors.orange, Icons.mail_outline);
+            ? (
+                const AppStatusBadge(
+                  kind: AppStatusKind.info,
+                  icon: Icons.person_outline_rounded,
+                  label: 'Signed up',
+                ),
+                Icons.person_outline_rounded,
+              )
+            : (
+                const AppStatusBadge(
+                  kind: AppStatusKind.warning,
+                  icon: Icons.mail_outline_rounded,
+                  label: 'Invited',
+                ),
+                Icons.mail_outline_rounded,
+              );
 
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(10),
-      child: ListTile(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        leading: Icon(icon, color: color),
-        title: Text(email),
-        subtitle: Text(
-          hasVoted
-              ? 'Voted ${fmt.format(DateTime.parse(row['voted_at'] as String).toLocal())}'
-              : 'Invited ${fmt.format(invitedAt)}',
-        ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.12),
-                border: Border.all(color: color),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(label,
-                  style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.bold)),
+    return AppCard(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+      child: Row(
+        children: [
+          Container(
+            width: 36, height: 36,
+            decoration: BoxDecoration(
+              color: AppColors.primarySurface,
+              borderRadius: BorderRadius.circular(AppRadius.sm),
             ),
-            if (!hasVoted)
-              IconButton(
-                tooltip: 'Remove',
-                icon: const Icon(Icons.delete_outline, size: 20),
-                onPressed: () => onRemove(email, hasVoted),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Empty extends StatelessWidget {
-  const _Empty();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.mail_outline, size: 80, color: Colors.indigo.shade300),
-            const SizedBox(height: 16),
-            const Text(
-              'No voters invited yet',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            child: Icon(leadingIcon,
+                size: 18, color: AppColors.primary),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  email,
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  hasVoted
+                      ? 'Voted ${fmt.format(DateTime.parse(row['voted_at'] as String).toLocal())}'
+                      : 'Invited ${fmt.format(invitedAt)}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
-            const Text(
-              'Tap “Add voter” to invite people one at a time, '
-              'or use the bulk CSV import from the election setup screen.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.black54),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          badge,
+          if (!hasVoted)
+            IconButton(
+              tooltip: 'Remove',
+              icon: const Icon(Icons.close_rounded, size: 18),
+              color: AppColors.textMuted,
+              onPressed: () => onRemove(email, hasVoted),
             ),
-          ],
-        ),
+        ],
       ),
     );
   }

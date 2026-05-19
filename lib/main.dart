@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'theme/app_theme.dart';
 import 'utils/root.dart';
 import 'screens/screens.dart';
 import 'bindings/auth_binding.dart';
@@ -38,13 +38,7 @@ class VotingApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       defaultTransition: Transition.noTransition,
       title: 'VotingSystem',
-      theme: ThemeData(
-        textTheme: GoogleFonts.yanoneKaffeesatzTextTheme(
-          Theme.of(context).textTheme,
-        ),
-        primarySwatch: Colors.indigo,
-        visualDensity: VisualDensity.adaptivePlatformDensity,
-      ),
+      theme: buildAppTheme(),
       home: const Root(),
       initialRoute: '/',
       routes: {

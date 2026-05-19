@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../theme/app_theme.dart';
+
 /// A read-only text field that opens a date+time picker on tap.
 /// `controller.text` is set to an ISO 8601 string when a date is selected.
 class VoteDate extends StatefulWidget {
@@ -24,7 +26,7 @@ class VoteDate extends StatefulWidget {
 }
 
 class _VoteDateState extends State<VoteDate> {
-  static final DateFormat _displayFormat = DateFormat('yyyy-MM-dd HH:mm');
+  static final DateFormat _displayFormat = DateFormat('d MMM y, HH:mm');
 
   Future<void> _pick() async {
     final now = DateTime.now();
@@ -60,25 +62,23 @@ class _VoteDateState extends State<VoteDate> {
         : _displayFormat.format(DateTime.parse(raw));
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       child: InkWell(
         onTap: _pick,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         child: InputDecorator(
           decoration: InputDecoration(
             labelText: widget.title,
-            filled: true,
-            fillColor: Colors.white,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
             prefixIcon: widget.prefixIcon == null
                 ? null
-                : Icon(widget.prefixIcon, color: Colors.indigo[400]),
+                : Icon(widget.prefixIcon, color: AppColors.textMuted, size: 20),
           ),
           child: Text(
             display,
             style: TextStyle(
-              fontSize: 16,
-              color: raw.isEmpty ? Colors.black54 : Colors.black87,
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+              color: raw.isEmpty ? AppColors.textMuted : AppColors.textPrimary,
             ),
           ),
         ),

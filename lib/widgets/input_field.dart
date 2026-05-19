@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_theme.dart';
+
 class InputField extends StatelessWidget {
   final String? hintText;
   final IconData? prefixIcon;
@@ -40,23 +42,23 @@ class InputField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       child: TextFormField(
         obscureText: obscure,
         controller: controller,
         keyboardType: type,
         validator: validator ?? _defaultValidator,
-        style: const TextStyle(fontSize: 18),
+        style: const TextStyle(
+          fontSize: 15,
+          color: AppColors.textPrimary,
+          fontWeight: FontWeight.w500,
+        ),
         decoration: InputDecoration(
           labelText: label,
-          hintStyle: const TextStyle(fontSize: 14),
-          filled: true,
-          fillColor: Colors.white,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+          hintText: hintText,
           prefixIcon: prefixIcon == null
               ? null
-              : Icon(prefixIcon, color: Colors.indigo[400]),
-          hintText: hintText,
+              : Icon(prefixIcon, color: AppColors.textMuted, size: 20),
         ),
       ),
     );

@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../controllers/auth_controller.dart';
-import '../widgets/input_field.dart';
+import '../theme/app_theme.dart';
+import '../widgets/widgets.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -17,7 +18,8 @@ class _AuthScreenState extends State<AuthScreen> {
   final _phoneController    = TextEditingController();
   final _emailController    = TextEditingController();
   final _passwordController = TextEditingController();
-  bool _submitting = false;
+  bool _submitting   = false;
+  bool _showPassword = false;
 
   @override
   void dispose() {
@@ -36,15 +38,14 @@ class _AuthScreenState extends State<AuthScreen> {
       email:    _emailController.text.trim(),
       password: _passwordController.text,
       name:     _nameController.text.trim(),
-      phone:    _phoneController.text.trim().isEmpty ? null : _phoneController.text.trim(),
+      phone:    _phoneController.text.trim().isEmpty
+                  ? null : _phoneController.text.trim(),
     );
 
     if (mounted) setState(() => _submitting = false);
     if (ok) {
       final auth = Get.find<AuthController>();
       if (auth.isSignedIn) {
-        // Email confirmation is disabled — user is already signed in.
-        // Pop back to Root, which will rebuild to the home screen.
         Get.back();
       } else {
         Get.snackbar(
@@ -60,82 +61,126 @@ class _AuthScreenState extends State<AuthScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.indigo[100],
+      appBar: AppBar(
+        leading: const BackButton(),
+        title: const Text('Create account'),
+      ),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
+            padding: const EdgeInsets.all(AppSpacing.xl),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const SizedBox(height: 32),
-                    Center(child: Image.asset('assets/icons/logo.png', height: 80)),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Create account',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 28,
-                        color: Colors.indigo,
-                        fontWeight: FontWeight.bold,
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: AppCard(
+                elevated: true,
+                padding: const EdgeInsets.all(AppSpacing.xl),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'Get started',
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                          letterSpacing: -0.3,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 24),
-                    InputField(
-                      controller: _nameController,
-                      hintText: 'Full name',
-                      prefixIcon: Icons.account_circle,
-                      type: TextInputType.name,
-                      obscure: false,
-                    ),
-                    InputField(
-                      controller: _phoneController,
-                      hintText: 'Phone (optional)',
-                      prefixIcon: Icons.phone,
-                      type: TextInputType.phone,
-                      obscure: false,
-                      required: false,
-                    ),
-                    InputField(
-                      controller: _emailController,
-                      hintText: 'Email',
-                      prefixIcon: Icons.email,
-                      type: TextInputType.emailAddress,
-                      obscure: false,
-                    ),
-                    InputField(
-                      controller: _passwordController,
-                      hintText: 'Password (min 8 characters)',
-                      prefixIcon: Icons.lock,
-                      type: TextInputType.visiblePassword,
-                      obscure: true,
-                      minLength: 8,
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 8),
-                      child: ElevatedButton.icon(
+                      const SizedBox(height: AppSpacing.xs),
+                      const Text(
+                        'Create an account to host or take part in elections.',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      TextFormField(
+                        controller: _nameController,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: const InputDecoration(
+                          labelText: 'Full name',
+                          prefixIcon: Icon(Icons.person_outline_rounded),
+                        ),
+                        validator: (v) =>
+                            (v == null || v.trim().isEmpty) ? 'Required' : null,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      TextFormField(
+                        controller: _phoneController,
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(
+                          labelText: 'Phone (optional)',
+                          prefixIcon: Icon(Icons.phone_outlined),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      TextFormField(
+                        controller: _emailController,
+                        keyboardType: TextInputType.emailAddress,
+                        autofillHints: const [AutofillHints.email],
+                        decoration: const InputDecoration(
+                          labelText: 'Email',
+                          hintText: 'you@example.com',
+                          prefixIcon: Icon(Icons.mail_outline_rounded),
+                        ),
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) return 'Required';
+                          if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                              .hasMatch(v.trim())) {
+                            return 'Enter a valid email';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      TextFormField(
+                        controller: _passwordController,
+                        obscureText: !_showPassword,
+                        decoration: InputDecoration(
+                          labelText: 'Password',
+                          helperText: 'At least 8 characters',
+                          prefixIcon: const Icon(Icons.lock_outline_rounded),
+                          suffixIcon: IconButton(
+                            icon: Icon(_showPassword
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined),
+                            color: AppColors.textMuted,
+                            onPressed: () => setState(
+                                () => _showPassword = !_showPassword),
+                          ),
+                        ),
+                        validator: (v) {
+                          if (v == null || v.isEmpty) return 'Required';
+                          if (v.length < 8) return 'At least 8 characters';
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      ElevatedButton(
                         onPressed: _submitting ? null : _onSignUp,
-                        icon: _submitting
+                        child: _submitting
                             ? const SizedBox(
-                                height: 16, width: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+                                height: 18, width: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                      Colors.white),
+                                ),
                               )
-                            : const Icon(Icons.verified_user),
-                        label: const Text('SIGN UP'),
+                            : const Text('Create account'),
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    TextButton(
-                      onPressed: () => Get.back(),
-                      child: const Text(
-                        'Already have an account? Sign in',
-                        style: TextStyle(color: Colors.red, fontSize: 16),
+                      const SizedBox(height: AppSpacing.md),
+                      Center(
+                        child: TextButton(
+                          onPressed: () => Get.back(),
+                          child: const Text('Already have an account? Sign in'),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
