@@ -1,8 +1,15 @@
+import 'dart:convert';
+
+import 'package:csv/csv.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 
-import '../controllers/organization_controller.dart';
+import '../cubits/organization/organization_cubit.dart';
+import '../cubits/organization/organization_state.dart';
+import '../utils/member_invite_csv.dart';
+import '../utils/messenger.dart';
 import '../models/organization_model.dart';
 import '../theme/app_theme.dart';
 import '../widgets/widgets.dart';
@@ -17,15 +24,15 @@ class OrganizationDetail extends StatefulWidget {
 }
 
 class _OrganizationDetailState extends State<OrganizationDetail> {
-  late final OrganizationController _controller;
   List<OrganizationMemberModel> _members = const [];
   List<OrganizationInviteModel> _invites = const [];
   bool _loading = true;
 
+  OrganizationCubit get _cubit => context.read<OrganizationCubit>();
+
   @override
   void initState() {
     super.initState();
-    _controller = Get.find<OrganizationController>();
     _refresh();
   }
 
@@ -33,8 +40,8 @@ class _OrganizationDetailState extends State<OrganizationDetail> {
     setState(() => _loading = true);
     try {
       final results = await Future.wait([
-        _controller.listMembers(widget.organizationId),
-        _controller.listInvitations(widget.organizationId),
+        _cubit.listMembers(widget.organizationId),
+        _cubit.listInvitations(widget.organizationId),
       ]);
       if (!mounted) return;
       setState(() {
@@ -44,7 +51,7 @@ class _OrganizationDetailState extends State<OrganizationDetail> {
       });
     } catch (e) {
       if (mounted) setState(() => _loading = false);
-      Get.snackbar('Could not load organization', e.toString());
+      showAppSnackBar(e.toString(), title: 'Could not load organization');
     }
   }
 
@@ -56,8 +63,7 @@ class _OrganizationDetailState extends State<OrganizationDetail> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
       ),
-      builder: (ctx) => _InviteSheet(
-        controller: _controller, organizationId: org.id),
+      builder: (ctx) => _InviteSheet(organizationId: org.id),
     );
     if (result != null && result > 0) {
       _refresh();
@@ -85,7 +91,7 @@ class _OrganizationDetailState extends State<OrganizationDetail> {
       ),
     );
     if (confirm != true) return;
-    final ok = await _controller.revokeInvitation(
+    final ok = await _cubit.revokeInvitation(
       orgId: widget.organizationId, email: email);
     if (ok) _refresh();
   }
@@ -113,15 +119,16 @@ class _OrganizationDetailState extends State<OrganizationDetail> {
       ),
     );
     if (confirm != true) return;
-    final ok = await _controller.removeMember(
+    final ok = await _cubit.removeMember(
       orgId: widget.organizationId, userId: m.userId);
     if (ok) _refresh();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Obx(() {
-      final org = _controller.byId(widget.organizationId);
+    return BlocBuilder<OrganizationCubit, OrganizationState>(
+      builder: (context, orgState) {
+      final org = orgState.byId(widget.organizationId);
       if (org == null) {
         return Scaffold(
           appBar: AppBar(title: const Text('Organization')),
@@ -236,7 +243,8 @@ class _OrganizationDetailState extends State<OrganizationDetail> {
                 ),
               ),
       );
-    });
+      },
+    );
   }
 }
 
@@ -433,7 +441,7 @@ class _InviteTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  invite.invitedEmail,
+                  invite.displayLabel,
                   style: const TextStyle(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w600,
@@ -441,7 +449,9 @@ class _InviteTile extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  'Invited ${fmt.format(invite.invitedAt.toLocal())}',
+                  invite.invitedName != null
+                      ? '${invite.invitedEmail} · Invited ${fmt.format(invite.invitedAt.toLocal())}'
+                      : 'Invited ${fmt.format(invite.invitedAt.toLocal())}',
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.textMuted,
@@ -468,10 +478,9 @@ class _InviteTile extends StatelessWidget {
 }
 
 class _InviteSheet extends StatefulWidget {
-  final OrganizationController controller;
-  final String                 organizationId;
+  final String organizationId;
 
-  const _InviteSheet({required this.controller, required this.organizationId});
+  const _InviteSheet({required this.organizationId});
 
   @override
   State<_InviteSheet> createState() => _InviteSheetState();
@@ -481,42 +490,103 @@ class _InviteSheetState extends State<_InviteSheet> {
   final _ctrl = TextEditingController();
   OrgRole _role = OrgRole.member;
   bool _submitting = false;
+  int _parsedCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl.addListener(_updateParsedCount);
+  }
 
   @override
   void dispose() {
+    _ctrl.removeListener(_updateParsedCount);
     _ctrl.dispose();
     super.dispose();
   }
 
-  List<String> _parseEmails(String raw) {
-    return raw
-        .split(RegExp(r'[\s,;]+'))
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList();
+  void _updateParsedCount() {
+    final n = _gatherInvites().length;
+    if (n != _parsedCount && mounted) setState(() => _parsedCount = n);
+  }
+
+  List<OrgMemberInvite> _gatherInvites() =>
+      parseMemberInvitesFromText(_ctrl.text);
+
+  Future<void> _onPickCsv() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['csv', 'txt'],
+      withData: true,
+    );
+    final file = result?.files.firstOrNull;
+    if (file?.bytes == null) return;
+
+    final text = utf8.decode(file!.bytes!);
+    final rows = const CsvToListConverter(
+      eol: '\n',
+      shouldParseNumbers: false,
+    ).convert(text);
+    final fromCsv = parseMemberInvitesFromCsvRows(rows);
+
+    if (fromCsv.isEmpty) {
+      if (mounted) {
+        showAppSnackBar(
+          'Use columns name and email, or one email per row.',
+          title: 'No valid rows',
+        );
+      }
+      return;
+    }
+
+    final existing = _gatherInvites();
+    final merged = <OrgMemberInvite>[...existing];
+    final seen = existing.map((e) => e.email).toSet();
+    for (final inv in fromCsv) {
+      if (seen.add(inv.email)) merged.add(inv);
+    }
+
+    final buffer = StringBuffer();
+    for (final inv in merged) {
+      if (inv.name != null) {
+        buffer.writeln('${inv.name}, ${inv.email}');
+      } else {
+        buffer.writeln(inv.email);
+      }
+    }
+    _ctrl.text = buffer.toString().trim();
+    _updateParsedCount();
   }
 
   Future<void> _submit() async {
-    final emails = _parseEmails(_ctrl.text);
-    if (emails.isEmpty) {
-      Get.snackbar('Nothing to invite', 'Type at least one email.');
+    final invites = _gatherInvites();
+    if (invites.isEmpty) {
+      showAppSnackBar(
+        'Paste rows or upload a CSV with name and email columns.',
+        title: 'Nothing to invite',
+      );
       return;
     }
     setState(() => _submitting = true);
-    final (added, skipped) = await widget.controller.inviteMembers(
-      orgId: widget.organizationId,
-      emails: emails,
-      role: _role,
-    );
+    final (added, skipped) =
+        await context.read<OrganizationCubit>().inviteMembers(
+              orgId:   widget.organizationId,
+              invites: invites,
+              role:    _role,
+            );
     if (mounted) setState(() => _submitting = false);
     if (added > 0) {
-      Get.snackbar('Invitations sent',
-          '$added invitation(s) created${skipped > 0 ? ", $skipped skipped" : ""}.');
+      showAppSnackBar(
+        '$added invitation(s) saved${skipped > 0 ? ", $skipped skipped" : ""}.',
+        title: 'Invitations sent',
+      );
     } else if (skipped > 0) {
-      Get.snackbar('Nothing added',
-          '$skipped email(s) were malformed or already invited.');
+      showAppSnackBar(
+        '$skipped row(s) had invalid or duplicate emails.',
+        title: 'Nothing added',
+      );
     }
-    Navigator.of(context).pop(added);
+    if (mounted) Navigator.of(context).pop(added);
   }
 
   @override
@@ -525,81 +595,100 @@ class _InviteSheetState extends State<_InviteSheet> {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         AppSpacing.xl, AppSpacing.lg, AppSpacing.xl, AppSpacing.lg + inset),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Center(
-            child: Container(
-              width: 36, height: 4,
-              decoration: BoxDecoration(
-                color: AppColors.borderStrong,
-                borderRadius: BorderRadius.circular(AppRadius.pill),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.borderStrong,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          const Text(
-            'Invite members',
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary,
-              letterSpacing: -0.3,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          const Text(
-            'Members are automatically eligible to vote in every election this '
-            'organization opens. Admins can manage members and create elections.',
-            style: TextStyle(
-              fontSize: 13, color: AppColors.textMuted, height: 1.4),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          TextField(
-            controller: _ctrl,
-            maxLines: 6,
-            minLines: 3,
-            style: const TextStyle(fontSize: 14),
-            decoration: const InputDecoration(
-              hintText: 'alice@example.com\nbob@example.com',
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          SegmentedButton<OrgRole>(
-            segments: const [
-              ButtonSegment(
-                value: OrgRole.member,
-                icon: Icon(Icons.person_outline_rounded),
-                label: Text('Member'),
+            const SizedBox(height: AppSpacing.lg),
+            const Text(
+              'Invite members',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+                letterSpacing: -0.3,
               ),
-              ButtonSegment(
-                value: OrgRole.admin,
-                icon: Icon(Icons.shield_outlined),
-                label: Text('Admin'),
-              ),
-            ],
-            selected: {_role},
-            onSelectionChanged: (s) => setState(() => _role = s.first),
-            style: const ButtonStyle(
-              visualDensity: VisualDensity.compact,
             ),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          ElevatedButton.icon(
-            onPressed: _submitting ? null : _submit,
-            icon: _submitting
-                ? const SizedBox(
-                    height: 18, width: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                    ),
-                  )
-                : const Icon(Icons.send_outlined),
-            label: const Text('Send invitations'),
-          ),
-        ],
+            const SizedBox(height: AppSpacing.xs),
+            const Text(
+              'Upload a CSV with name and email columns, or paste one person per '
+              'line (name, email). Members are eligible for every election this '
+              'organization opens.',
+              style: TextStyle(
+                fontSize: 13,
+                color: AppColors.textMuted,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            TextField(
+              controller: _ctrl,
+              maxLines: 8,
+              minLines: 4,
+              style: const TextStyle(fontSize: 14),
+              decoration: InputDecoration(
+                hintText: 'name, email\nAlice Smith, alice@example.com',
+                helperText: _parsedCount > 0
+                    ? '$_parsedCount member${_parsedCount == 1 ? '' : 's'} ready to invite'
+                    : 'CSV header: name,email',
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            OutlinedButton.icon(
+              onPressed: _submitting ? null : _onPickCsv,
+              icon: const Icon(Icons.upload_file_rounded),
+              label: const Text('Upload CSV'),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            SegmentedButton<OrgRole>(
+              segments: const [
+                ButtonSegment(
+                  value: OrgRole.member,
+                  icon: Icon(Icons.person_outline_rounded),
+                  label: Text('Member'),
+                ),
+                ButtonSegment(
+                  value: OrgRole.admin,
+                  icon: Icon(Icons.shield_outlined),
+                  label: Text('Admin'),
+                ),
+              ],
+              selected: {_role},
+              onSelectionChanged: (s) => setState(() => _role = s.first),
+              style: const ButtonStyle(visualDensity: VisualDensity.compact),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            ElevatedButton.icon(
+              onPressed: _submitting ? null : _submit,
+              icon: _submitting
+                  ? const SizedBox(
+                      height: 18,
+                      width: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      ),
+                    )
+                  : const Icon(Icons.send_outlined),
+              label: Text(
+                _parsedCount > 0
+                    ? 'Send $_parsedCount invitation${_parsedCount == 1 ? '' : 's'}'
+                    : 'Send invitations',
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

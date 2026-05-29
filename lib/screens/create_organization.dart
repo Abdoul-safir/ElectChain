@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 
-import '../controllers/organization_controller.dart';
+import '../cubits/organization/organization_cubit.dart';
 import '../models/organization_model.dart';
 import '../theme/app_theme.dart';
 import '../widgets/widgets.dart';
-import 'organization_detail.dart';
 
 class CreateOrganization extends StatefulWidget {
   const CreateOrganization({super.key});
@@ -31,13 +31,13 @@ class _CreateOrganizationState extends State<CreateOrganization> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _submitting = true);
     final OrganizationModel? org =
-        await Get.find<OrganizationController>().createOrganization(
+        await context.read<OrganizationCubit>().createOrganization(
       name: _nameCtrl.text.trim(),
       slug: _slugCtrl.text.trim().isEmpty ? null : _slugCtrl.text.trim(),
     );
     if (mounted) setState(() => _submitting = false);
-    if (org != null) {
-      Get.off(() => OrganizationDetail(organizationId: org.id));
+    if (org != null && mounted) {
+      context.go('/organizations/${org.id}');
     }
   }
 

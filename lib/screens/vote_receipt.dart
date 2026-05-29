@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:get/get.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../controllers/user_controller.dart';
+import '../blocs/auth/auth_bloc.dart';
+import '../blocs/auth/auth_state.dart';
 import '../models/candidate_model.dart';
 import '../models/election_model.dart';
 import '../services/pdf_export_service.dart';
@@ -36,9 +38,9 @@ class _VoteReceiptScreenState extends State<VoteReceiptScreen> {
   Future<void> _downloadPdf() async {
     setState(() => _downloading = true);
     try {
-      final userController = Get.isRegistered<UserController>()
-          ? Get.find<UserController>() : null;
-      final profile = userController?.user;
+      final authState = context.read<AuthBloc>().state;
+      final profile =
+          authState is AuthAuthenticated ? authState.user : null;
       final email = Supabase.instance.client.auth.currentUser?.email;
 
       final bytes = await PdfExportService.instance.buildVoteReceipt(
@@ -72,7 +74,7 @@ class _VoteReceiptScreenState extends State<VoteReceiptScreen> {
         leading: IconButton(
           icon: const Icon(Icons.home_outlined),
           tooltip: 'Home',
-          onPressed: () => Get.until((route) => route.isFirst),
+          onPressed: () => context.go('/home'),
         ),
         title: const Text('Vote receipt'),
       ),
@@ -179,7 +181,7 @@ class _VoteReceiptScreenState extends State<VoteReceiptScreen> {
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   OutlinedButton.icon(
-                    onPressed: () => Get.until((route) => route.isFirst),
+                    onPressed: () => context.go('/home'),
                     icon: const Icon(Icons.home_outlined),
                     label: const Text('Back to home'),
                   ),

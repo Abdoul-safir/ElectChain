@@ -1,22 +1,20 @@
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
-import '../controllers/auth_controller.dart';
-import '../controllers/election_controller.dart';
-import '../controllers/organization_controller.dart';
-import '../controllers/user_controller.dart';
+import '../blocs/auth/auth_bloc.dart';
+import '../blocs/auth/auth_event.dart';
+import '../blocs/auth/auth_state.dart';
+import '../cubits/election/election_cubit.dart';
+import '../cubits/election/election_state.dart';
+import '../cubits/organization/organization_cubit.dart';
+import '../cubits/organization/organization_state.dart';
 import '../models/election_model.dart';
 import '../models/organization_model.dart';
 import '../theme/app_theme.dart';
+import '../utils/messenger.dart';
 import '../widgets/widgets.dart';
-import 'add_candidate.dart';
-import 'cast_vote.dart';
-import 'create_organization.dart';
-import 'create_vote.dart';
-import 'organization_detail.dart';
-import 'vote_dashboard.dart';
-import 'voter_results.dart';
 
 class ElectChain extends StatefulWidget {
   const ElectChain({super.key});
@@ -28,8 +26,6 @@ class ElectChain extends StatefulWidget {
 class _ElectChainState extends State<ElectChain>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
-  late final ElectionController _elections;
-  late final OrganizationController _orgs;
   int _tabIndex = 0;
 
   @override
@@ -42,12 +38,6 @@ class _ElectChainState extends State<ElectChain>
         setState(() => _tabIndex = _tabs.index);
       }
     });
-    _elections = Get.isRegistered<ElectionController>()
-        ? Get.find<ElectionController>()
-        : Get.put(ElectionController(), permanent: true);
-    _orgs = Get.find<OrganizationController>();
-    _elections.refreshAll();
-    _orgs.loadAll();
   }
 
   @override
@@ -56,10 +46,10 @@ class _ElectChainState extends State<ElectChain>
     super.dispose();
   }
 
-  Future<void> _refreshAll() async {
+  Future<void> _refreshAll(BuildContext context) async {
     await Future.wait([
-      _elections.refreshAll(),
-      _orgs.loadAll(),
+      context.read<ElectionCubit>().refreshAll(),
+      context.read<OrganizationCubit>().loadAll(),
     ]);
   }
 
@@ -88,7 +78,8 @@ class _ElectChainState extends State<ElectChain>
           IconButton(
             tooltip: 'Sign out',
             icon: const Icon(Icons.logout_rounded),
-            onPressed: () => Get.find<AuthController>().signOut(),
+            onPressed: () =>
+                context.read<AuthBloc>().add(const AuthSignOutRequested()),
           ),
           const SizedBox(width: AppSpacing.xs),
         ],
@@ -118,7 +109,7 @@ class _ElectChainState extends State<ElectChain>
         ),
       ),
       body: RefreshIndicator(
-        onRefresh: _refreshAll,
+        onRefresh: () => _refreshAll(context),
         color: AppColors.primary,
         child: TabBarView(
           controller: _tabs,
@@ -143,8 +134,10 @@ class _ElectChainState extends State<ElectChain>
           icon: const Icon(Icons.add_rounded),
           label: const Text('New election'),
           onPressed: () async {
-            await Get.to(() => const NewVote());
-            _elections.refreshAll();
+            await context.push('/elections/new');
+            if (context.mounted) {
+              await context.read<ElectionCubit>().refreshAll();
+            }
           },
         );
       case 2:
@@ -155,8 +148,10 @@ class _ElectChainState extends State<ElectChain>
           icon: const Icon(Icons.add_rounded),
           label: const Text('New organization'),
           onPressed: () async {
-            await Get.to(() => const CreateOrganization());
-            _orgs.loadAll();
+            await context.push('/organizations/new');
+            if (context.mounted) {
+              await context.read<OrganizationCubit>().loadAll();
+            }
           },
         );
       default:
@@ -174,12 +169,14 @@ class _InvitedTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controller = Get.find<ElectionController>();
-    final userController = Get.isRegistered<UserController>()
-        ? Get.find<UserController>() : null;
-    return Obx(() {
-      final all = controller.invitedElections;
-      final greetingName = userController?.user.name?.split(' ').first;
+    final authUser = context.watch<AuthBloc>().state;
+    final greetingName = authUser is AuthAuthenticated
+        ? authUser.user.name?.split(' ').first
+        : null;
+
+    return BlocBuilder<ElectionCubit, ElectionState>(
+      builder: (context, state) {
+        final all = state.invitedElections;
       return CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
@@ -221,12 +218,12 @@ class _InvitedTab extends StatelessWidget {
                     const SizedBox(height: AppSpacing.md),
                 itemBuilder: (context, index) {
                   final e = all[index];
-                  final voted = controller.hasVoted(e.id);
+                  final voted = state.hasVoted(e.id);
                   return _ElectionCard(
                     election: e,
                     badge: _voterBadge(e, voted),
                     cta: _voterCta(e, voted),
-                    onTap: () => _handleVoterTap(e, voted),
+                    onTap: () => _handleVoterTap(context, e, voted),
                   );
                 },
               ),
@@ -234,7 +231,8 @@ class _InvitedTab extends StatelessWidget {
           ],
         ],
       );
-    });
+      },
+    );
   }
 
   AppStatusBadge _voterBadge(ElectionModel e, bool voted) {
@@ -261,18 +259,19 @@ class _InvitedTab extends StatelessWidget {
     return 'Opens soon';
   }
 
-  void _handleVoterTap(ElectionModel e, bool voted) {
+  void _handleVoterTap(BuildContext context, ElectionModel e, bool voted) {
     if (voted || e.isClosed) {
-      Get.to(() => VoterResults(election: e));
+      context.push('/elections/${e.id}/results', extra: e);
       return;
     }
     if (!e.isOpen) {
-      Get.snackbar('Not open yet',
-          'Voting opens ${DateFormat('d MMM y, HH:mm').format(e.startAt.toLocal())}.',
-          snackPosition: SnackPosition.BOTTOM);
+      showAppSnackBar(
+        'Voting opens ${DateFormat('d MMM y, HH:mm').format(e.startAt.toLocal())}.',
+        title: 'Not open yet',
+      );
       return;
     }
-    Get.to(() => CastVote(election: e));
+    context.push('/elections/${e.id}/cast', extra: e);
   }
 }
 
@@ -285,9 +284,9 @@ class _OwnedTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controller = Get.find<ElectionController>();
-    return Obx(() {
-      final all = controller.myElections;
+    return BlocBuilder<ElectionCubit, ElectionState>(
+      builder: (context, state) {
+        final all = state.myElections;
       return CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
@@ -333,7 +332,7 @@ class _OwnedTab extends StatelessWidget {
                     election: e,
                     badge: _ownerBadge(e),
                     cta: _ownerCta(e),
-                    onTap: () => _handleOwnerTap(e),
+                    onTap: () => _handleOwnerTap(context, e),
                   );
                 },
               ),
@@ -341,7 +340,8 @@ class _OwnedTab extends StatelessWidget {
           ],
         ],
       );
-    });
+      },
+    );
   }
 
   AppStatusBadge _ownerBadge(ElectionModel e) {
@@ -363,11 +363,11 @@ class _OwnedTab extends StatelessWidget {
     return            'View results';
   }
 
-  void _handleOwnerTap(ElectionModel e) {
+  void _handleOwnerTap(BuildContext context, ElectionModel e) {
     if (e.isDraft) {
-      Get.to(() => AddCandidate(election: e));
+      context.push('/elections/${e.id}/setup', extra: e);
     } else {
-      Get.to(() => VoteDashboard(election: e));
+      context.push('/elections/${e.id}/dashboard', extra: e);
     }
   }
 }
@@ -522,10 +522,10 @@ class _OrganizationsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controller = Get.find<OrganizationController>();
-    return Obx(() {
-      final all = controller.organizations;
-      if (controller.loading.value && all.isEmpty) {
+    return BlocBuilder<OrganizationCubit, OrganizationState>(
+      builder: (context, state) {
+        final all = state.organizations;
+        if (state.loading && all.isEmpty) {
         return const Center(child: CircularProgressIndicator());
       }
       return CustomScrollView(
@@ -574,7 +574,8 @@ class _OrganizationsTab extends StatelessWidget {
           ],
         ],
       );
-    });
+      },
+    );
   }
 }
 
@@ -585,7 +586,7 @@ class _OrganizationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AppCard(
-      onTap: () => Get.to(() => OrganizationDetail(organizationId: org.id)),
+      onTap: () => context.push('/organizations/${org.id}'),
       padding: const EdgeInsets.all(AppSpacing.lg),
       child: Row(
         children: [

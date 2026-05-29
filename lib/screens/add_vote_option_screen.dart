@@ -1,14 +1,14 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../controllers/election_controller.dart';
+import '../cubits/election/election_cubit.dart';
 import '../models/election_model.dart';
-import '../services/storage_service.dart';
+import '../repositories/storage_repository.dart';
 import '../theme/app_theme.dart';
-import '../widgets/widgets.dart';
+import '../utils/messenger.dart';
 
 class AddVoteOptionScreen extends StatefulWidget {
   final ElectionModel election;
@@ -29,13 +29,7 @@ class _AddVoteOptionScreenState extends State<AddVoteOptionScreen> {
   String?    _pickedMime;
   bool       _submitting = false;
 
-  late final ElectionController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = Get.find<ElectionController>();
-  }
+  ElectionCubit get _cubit => context.read<ElectionCubit>();
 
   @override
   void dispose() {
@@ -45,7 +39,7 @@ class _AddVoteOptionScreenState extends State<AddVoteOptionScreen> {
   }
 
   Future<void> _pickImage(ImageSource source) async {
-    Get.back();
+    Navigator.of(context).pop();
     final XFile? picked = await ImagePicker().pickImage(
       source: source,
       maxHeight: 600,
@@ -62,19 +56,21 @@ class _AddVoteOptionScreenState extends State<AddVoteOptionScreen> {
   }
 
   void _openPickSheet() {
-    Get.bottomSheet(
-      Container(
-        decoration: const BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
-        ),
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
+      ),
+      builder: (ctx) => Padding(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.xl, AppSpacing.lg, AppSpacing.xl, AppSpacing.xl),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 36, height: 4,
+              width: 36,
+              height: 4,
               decoration: BoxDecoration(
                 color: AppColors.borderStrong,
                 borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -122,7 +118,7 @@ class _AddVoteOptionScreenState extends State<AddVoteOptionScreen> {
     String? avatarUrl;
     try {
       if (_pickedBytes != null) {
-        avatarUrl = await StorageService.instance.uploadCandidateImage(
+        avatarUrl = await context.read<StorageRepository>().uploadCandidateImage(
           electionId:  widget.election.id,
           fileName:    _pickedName ?? 'candidate.jpg',
           bytes:       _pickedBytes!,
@@ -131,11 +127,11 @@ class _AddVoteOptionScreenState extends State<AddVoteOptionScreen> {
       }
     } catch (e) {
       if (mounted) setState(() => _submitting = false);
-      Get.snackbar('Image upload failed', e.toString());
+      showAppSnackBar(e.toString(), title: 'Image upload failed');
       return;
     }
 
-    final candidate = await _controller.addCandidate(
+    final candidate = await _cubit.addCandidate(
       electionId:  widget.election.id,
       name:        _nameCtrl.text.trim(),
       description: _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
@@ -143,7 +139,7 @@ class _AddVoteOptionScreenState extends State<AddVoteOptionScreen> {
     );
 
     if (mounted) setState(() => _submitting = false);
-    if (candidate != null && mounted) Get.back();
+    if (candidate != null && mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -158,108 +154,83 @@ class _AddVoteOptionScreenState extends State<AddVoteOptionScreen> {
               constraints: const BoxConstraints(maxWidth: 460),
               child: Form(
                 key: _formKey,
-                child: AppCard(
-                  padding: const EdgeInsets.all(AppSpacing.xl),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Center(child: _AvatarPicker(
-                        bytes: _pickedBytes,
-                        onTap: _openPickSheet,
-                      )),
-                      const SizedBox(height: AppSpacing.lg),
-                      TextFormField(
-                        controller: _nameCtrl,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: const InputDecoration(
-                          labelText: 'Candidate name',
-                          prefixIcon: Icon(Icons.person_outline_rounded),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    GestureDetector(
+                      onTap: _openPickSheet,
+                      child: Container(
+                        height: 140,
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceMuted,
+                          borderRadius: BorderRadius.circular(AppRadius.lg),
+                          border: Border.all(color: AppColors.border),
                         ),
-                        validator: (v) {
-                          if (v == null || v.trim().isEmpty) return 'Required';
-                          if (v.trim().length < 2) return 'At least 2 characters';
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      TextFormField(
-                        controller: _descCtrl,
-                        maxLines: 3,
-                        minLines: 2,
-                        decoration: const InputDecoration(
-                          labelText: 'Short statement (optional)',
-                          alignLabelWithHint: true,
-                          prefixIcon: Padding(
-                            padding: EdgeInsets.only(bottom: 24),
-                            child: Icon(Icons.edit_note_rounded),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.xl),
-                      ElevatedButton.icon(
-                        onPressed: _submitting ? null : _onSubmit,
-                        icon: _submitting
-                            ? const SizedBox(
-                                height: 18, width: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                      Colors.white),
+                        child: _pickedBytes != null
+                            ? ClipRRect(
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.lg),
+                                child: Image.memory(
+                                  _pickedBytes!,
+                                  fit: BoxFit.cover,
+                                  width: double.infinity,
                                 ),
                               )
-                            : const Icon(Icons.check_rounded),
-                        label: const Text('Save candidate'),
+                            : const Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.add_a_photo_outlined,
+                                      size: 32, color: AppColors.textMuted),
+                                  SizedBox(height: AppSpacing.sm),
+                                  Text(
+                                    'Add photo (optional)',
+                                    style: TextStyle(color: AppColors.textMuted),
+                                  ),
+                                ],
+                              ),
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                    TextFormField(
+                      controller: _nameCtrl,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(
+                        labelText: 'Candidate name',
+                        prefixIcon: Icon(Icons.person_outline_rounded),
+                      ),
+                      validator: (v) =>
+                          (v == null || v.trim().isEmpty) ? 'Required' : null,
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    TextFormField(
+                      controller: _descCtrl,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'Description (optional)',
+                        alignLabelWithHint: true,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xl),
+                    ElevatedButton(
+                      onPressed: _submitting ? null : _onSubmit,
+                      child: _submitting
+                          ? const SizedBox(
+                              height: 18,
+                              width: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                    Colors.white),
+                              ),
+                            )
+                          : const Text('Save candidate'),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _AvatarPicker extends StatelessWidget {
-  final Uint8List? bytes;
-  final VoidCallback onTap;
-  const _AvatarPicker({required this.bytes, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(70),
-      child: Container(
-        width: 120, height: 120,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: AppColors.primarySurface,
-          image: bytes == null
-              ? null
-              : DecorationImage(image: MemoryImage(bytes!), fit: BoxFit.cover),
-          border: Border.all(color: AppColors.borderStrong, width: 1.5),
-        ),
-        child: bytes != null
-            ? null
-            : const Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.add_a_photo_outlined,
-                      size: 30, color: AppColors.primary),
-                  SizedBox(height: 4),
-                  Text(
-                    'Add photo',
-                    style: TextStyle(
-                      color: AppColors.primary,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
       ),
     );
   }

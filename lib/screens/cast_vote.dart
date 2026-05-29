@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../controllers/election_controller.dart';
+import '../cubits/election/election_cubit.dart';
+import '../router/app_router.dart';
 import '../models/candidate_model.dart';
 import '../models/election_model.dart';
 import '../theme/app_theme.dart';
 import '../widgets/widgets.dart';
-import 'vote_receipt.dart';
 
 class CastVote extends StatefulWidget {
   final ElectionModel election;
@@ -20,17 +20,10 @@ class CastVote extends StatefulWidget {
 }
 
 class _CastVoteState extends State<CastVote> {
-  late final ElectionController _controller;
   CandidateModel? _selected;
   bool _submitting = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _controller = Get.isRegistered<ElectionController>()
-        ? Get.find<ElectionController>()
-        : Get.put(ElectionController(), permanent: true);
-  }
+  ElectionCubit get _cubit => context.read<ElectionCubit>();
 
   Future<void> _confirmAndCast(CandidateModel candidate) async {
     final confirm = await showDialog<bool>(
@@ -100,24 +93,24 @@ class _CastVoteState extends State<CastVote> {
 
     setState(() => _submitting = true);
     try {
-      final result = await Supabase.instance.client.rpc(
-        'cast_vote',
-        params: {
-          'p_election_id':  widget.election.id,
-          'p_candidate_id': candidate.id,
-        },
+      final map = await _cubit.castVote(
+        electionId:  widget.election.id,
+        candidateId: candidate.id,
       );
-      final map = Map<String, dynamic>.from(result as Map);
+      if (map == null || !mounted) return;
+      await context.read<ElectionCubit>().refreshAll();
+      if (!mounted) return;
       final receipt = map['receipt_token'] as String;
       final castAt  = DateTime.parse(map['cast_at'] as String);
-      Get.off(() => VoteReceiptScreen(
-            election:     widget.election,
-            candidate:    candidate,
-            receiptToken: receipt,
-            castAt:       castAt,
-          ));
-    } on PostgrestException catch (e) {
-      _showVoteError(e.message);
+      context.go(
+        '/elections/${widget.election.id}/receipt',
+        extra: VoteReceiptArgs(
+          election:     widget.election,
+          candidate:    candidate,
+          receiptToken: receipt,
+          castAt:       castAt,
+        ),
+      );
     } catch (e) {
       _showVoteError(e.toString());
     } finally {
@@ -163,7 +156,7 @@ class _CastVoteState extends State<CastVote> {
         title: const Text('Cast your vote'),
       ),
       body: StreamBuilder<List<CandidateModel>>(
-        stream: _controller.watchCandidates(widget.election.id),
+        stream: _cubit.watchCandidates(widget.election.id),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());

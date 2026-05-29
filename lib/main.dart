@@ -1,12 +1,8 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
-import 'package:get/get.dart';
+import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'theme/app_theme.dart';
-import 'utils/root.dart';
-import 'screens/screens.dart';
-import 'bindings/auth_binding.dart';
+import 'app.dart';
 
 const String _supabaseUrl     = String.fromEnvironment('SUPABASE_URL');
 const String _supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
@@ -26,25 +22,4 @@ Future<void> main() async {
   );
 
   runApp(const VotingApp());
-}
-
-class VotingApp extends StatelessWidget {
-  const VotingApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return GetMaterialApp(
-      initialBinding: AuthBinding(),
-      debugShowCheckedModeBanner: false,
-      defaultTransition: Transition.noTransition,
-      title: 'VotingSystem',
-      theme: buildAppTheme(),
-      home: const Root(),
-      initialRoute: '/',
-      routes: {
-        'auth':        (context) => const AuthScreen(),
-        'create_vote': (context) => const NewVote(),
-      },
-    );
-  }
 }

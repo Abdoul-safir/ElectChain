@@ -82,6 +82,7 @@ class OrganizationMemberModel {
 class OrganizationInviteModel {
   final String   organizationId;
   final String   invitedEmail;
+  final String?  invitedName;
   final OrgRole  role;
   final DateTime invitedAt;
   final DateTime? acceptedAt;
@@ -89,15 +90,20 @@ class OrganizationInviteModel {
   const OrganizationInviteModel({
     required this.organizationId,
     required this.invitedEmail,
+    this.invitedName,
     required this.role,
     required this.invitedAt,
     this.acceptedAt,
   });
 
+  String get displayLabel =>
+      (invitedName?.trim().isNotEmpty ?? false) ? invitedName!.trim() : invitedEmail;
+
   factory OrganizationInviteModel.fromJson(Map<String, dynamic> json) {
     return OrganizationInviteModel(
       organizationId: json['organization_id'] as String,
       invitedEmail:   json['invited_email']   as String,
+      invitedName:    json['invited_name']    as String?,
       role:           orgRoleFromString(json['role'] as String),
       invitedAt:      DateTime.parse(json['invited_at'] as String),
       acceptedAt:     json['accepted_at'] == null

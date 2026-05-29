@@ -1,79 +1,63 @@
+# VotingSystem (ElectChain)
 
-![Electchain](https://user-images.githubusercontent.com/49169158/124393913-bb73ee00-dcf4-11eb-9845-2af9dc7c5a31.png)
-
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-![GitHub forks](https://img.shields.io/github/forks/baimamboukar/voting_system_app?style=social)
-![GitHub stars](https://img.shields.io/github/stars/baimamboukar/voting_system_app?style=social)
-<br>
-
-
-
-A voting system app made with flutter and firebase
-### Easy-to-use electronic voting mobile application to run safe, secured and transparent elections.Users can cast their vote only once and view the results in real-time.
-
-## Importance
-- Reduce time and cost for elections
-- Run elections in a safe manner without any tampering of votes
-- Conduct elections in a transparent way by allowing voters to see the
-results in real-time
-
+Cross-platform Flutter app for small-scale electronic elections, backed by **Supabase** (Postgres, Auth, RLS, Storage, Edge Functions).
 
 ## Features
-- Create elections or vote
-- Sharing elections with authorized voters
-- Selecting desired canditate or option and casting votes
-- Displaying votes results in real-time
 
---- 
+- **Auth** — email/password sign-up and sign-in with optional email verification
+- **Organizations** — multi-tenant workspaces; admins invite members by email or CSV (`name`, `email`)
+- **Elections** — draft → open → closed lifecycle with scheduled voting windows
+- **Candidates** — names, descriptions, optional photos
+- **Voters** — per-election email invites, CSV bulk import, org-wide auto-eligibility when an election opens
+- **Voting** — one ballot per voter, confirmation dialog, cryptographic receipt ID
+- **Results** — live charts (optional hide-until-close), frozen final tally, PDF export
+- **Reminders** — edge function emails non-voters (requires Resend configuration)
 
-## Getting Started
+## Project structure
 
-- Clone the project *git clone https://github.com/baimamboukar/voting_system_app.git*
-- move inside the extracted folder and execute *flutter pub get*
-- launch the app *flutter run*
+```
+lib/
+  main.dart              # Supabase init
+  app.dart               # DI, router, theme
+  blocs/auth/            # AuthBloc
+  cubits/                # ElectionCubit, OrganizationCubit
+  models/
+  repositories/          # Supabase data access
+  router/                # go_router routes
+  screens/
+  services/              # PDF generation
+  theme/
+  utils/
+  widgets/
+supabase/
+  migrations/            # Schema, RLS, RPCs
+  functions/send-reminder/
+```
 
----
+## Getting started
 
-## Contributing
+1. Create a [Supabase](https://supabase.com) project and apply migrations:
 
-When contributing to cosmosense, please follow these guidelines
+   ```bash
+   supabase db push
+   ```
 
-- Make sure your code is well-documented and easy to understand.
+2. Copy `env/example.json` values and run the app:
 
-- Write clean, readable, and maintainable code.
-Follow the project's coding style and conventions.
+   ```bash
+   flutter pub get
+   flutter run \
+     --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co \
+     --dart-define=SUPABASE_ANON_KEY=YOUR_ANON_KEY
+   ```
 
-- Test your changes thoroughly before submitting a pull request.
+3. (Optional) Deploy the reminder function and set secrets:
 
-- Make sure your changes do not break existing functionality.
+   ```bash
+   supabase functions deploy send-reminder
+   supabase secrets set RESEND_API_KEY=... REMINDER_FROM_EMAIL="VotingSystem <noreply@yourdomain.com>"
+   ```
 
-- Be respectful and constructive when providing feedback on others' contributions.
-
-- If you have any questions or need further assistance, please contact the maintainers at 
-[![Email](https://img.shields.io/badge/Contact-email-red)](mailto:baimamboukar@gmail.com)
-
-We appreciate your contributions and look forward to working with you!
----
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
----
-## Contributors
-
-[![](https://contrib.rocks/image?repo=baimamboukar/voting_system_app)](https://github.com/baimamboukar/cosmosense/graphs/contributors)
-
----
-
-## Made with 💙 using 
-![Flutter](https://img.shields.io/badge/Flutter-%2302569B.svg?style=for-the-badge&logo=Flutter&logoColor=white)
-![Firebase](https://img.shields.io/badge/firebase-%23039BE5.svg?style=for-the-badge&logo=firebase)
-
-
-## Let's stay connected
-![follow on twitter](https://img.shields.io/twitter/follow/baimamjj?style=social)
-![Behance](https://img.shields.io/badge/Behance-1769ff?logo=behance&logoColor=white) [
-![Instagram](https://img.shields.io/badge/Instagram-%23E4405F.svg?logo=Instagram&logoColor=white)](https://instagram.com/baimamboukar) 
-[![LinkedIn](https://img.shields.io/badge/LinkedIn-%230077B5.svg?logo=linkedin&logoColor=white)](https://linkedin.com/in/baimamboukar) 
-[![Medium](https://img.shields.io/badge/Medium-12100E?logo=medium&logoColor=white)](https://medium.com/@baimamboukar) 
-[![Stack Overflow](https://img.shields.io/badge/-Stackoverflow-FE7A16?logo=stack-overflow&logoColor=white)](https://stackoverflow.com/users/15155605) 
+MIT — see [LICENSE](LICENSE).

@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../controllers/election_controller.dart';
+import '../cubits/election/election_cubit.dart';
+import '../utils/messenger.dart';
 import '../models/election_model.dart';
 import '../theme/app_theme.dart';
 import '../widgets/widgets.dart';
@@ -18,21 +19,21 @@ class VoterManagement extends StatefulWidget {
 }
 
 class _VoterManagementState extends State<VoterManagement> {
-  late final ElectionController _controller;
   List<Map<String, dynamic>> _voters = const [];
   bool _loading = true;
+
+  ElectionCubit get _cubit => context.read<ElectionCubit>();
 
   @override
   void initState() {
     super.initState();
-    _controller = Get.find<ElectionController>();
     _refresh();
   }
 
   Future<void> _refresh() async {
     setState(() => _loading = true);
     try {
-      final rows = await _controller.listInvitedVoters(widget.election.id);
+      final rows = await _cubit.listInvitedVoters(widget.election.id);
       if (!mounted) return;
       setState(() {
         _voters  = rows;
@@ -40,7 +41,7 @@ class _VoterManagementState extends State<VoterManagement> {
       });
     } catch (e) {
       if (mounted) setState(() => _loading = false);
-      Get.snackbar('Could not load voters', e.toString());
+      showAppSnackBar(e.toString(), title: 'Could not load voters');
     }
   }
 
@@ -75,23 +76,23 @@ class _VoterManagementState extends State<VoterManagement> {
     );
     if (email == null || email.isEmpty) return;
 
-    final added = await _controller.inviteVoters(
+    final added = await _cubit.inviteVoters(
       electionId: widget.election.id,
       emails:     [email],
     );
     if (added == 0) {
-      Get.snackbar('No invitation added',
-          'Email may be invalid or already invited.');
+      showAppSnackBar('Email may be invalid or already invited.',
+          title: 'No invitation added');
     } else {
-      Get.snackbar('Invitation added', email);
+      showAppSnackBar(email, title: 'Invitation added');
       _refresh();
     }
   }
 
   Future<void> _onRemove(String email, bool hasVoted) async {
     if (hasVoted) {
-      Get.snackbar('Cannot remove',
-          'This voter has already cast a ballot.');
+      showAppSnackBar('This voter has already cast a ballot.',
+          title: 'Cannot remove');
       return;
     }
     final confirm = await showDialog<bool>(
@@ -116,7 +117,7 @@ class _VoterManagementState extends State<VoterManagement> {
     );
     if (confirm != true) return;
 
-    final ok = await _controller.removeInvitation(
+    final ok = await _cubit.removeInvitation(
       electionId: widget.election.id,
       email:      email,
     );
@@ -145,42 +146,37 @@ class _VoterManagementState extends State<VoterManagement> {
     );
     if (confirm != true) return;
 
-    Get.snackbar('Sending…', 'Triggering the reminder Edge Function.',
-        snackPosition: SnackPosition.BOTTOM);
+    showAppSnackBar('Triggering the reminder Edge Function.', title: 'Sending…');
 
     try {
-      final res = await Supabase.instance.client.functions.invoke(
-        'send-reminder',
-        body: {'election_id': widget.election.id},
-      );
-      final data = res.data is Map
-          ? Map<String, dynamic>.from(res.data as Map) : {};
+      final data = await _cubit.sendReminders(widget.election.id);
       final err  = data['error'] as String?;
 
       if (err != null) {
-        Get.snackbar('Reminder failed', _humanizeFunctionError(err),
-            snackPosition: SnackPosition.BOTTOM);
+        showAppSnackBar(_humanizeFunctionError(err), title: 'Reminder failed');
         return;
       }
 
       final sent   = data['sent']   as int? ?? 0;
       final failed = data['failed'] as int? ?? 0;
       if (sent == 0 && failed == 0) {
-        Get.snackbar('No reminders sent',
-            (data['message'] as String?) ?? 'No pending voters to remind.',
-            snackPosition: SnackPosition.BOTTOM);
+        showAppSnackBar(
+          (data['message'] as String?) ?? 'No pending voters to remind.',
+          title: 'No reminders sent',
+        );
       } else {
-        Get.snackbar('Reminders sent',
-            '$sent delivered${failed > 0 ? ", $failed failed" : ""}.',
-            snackPosition: SnackPosition.BOTTOM);
+        showAppSnackBar(
+          '$sent delivered${failed > 0 ? ", $failed failed" : ""}.',
+          title: 'Reminders sent',
+        );
       }
     } on FunctionException catch (e) {
-      Get.snackbar('Reminder failed',
-          _humanizeFunctionError(e.details?.toString() ?? e.toString()),
-          snackPosition: SnackPosition.BOTTOM);
+      showAppSnackBar(
+        _humanizeFunctionError(e.details?.toString() ?? e.toString()),
+        title: 'Reminder failed',
+      );
     } catch (e) {
-      Get.snackbar('Reminder failed', e.toString(),
-          snackPosition: SnackPosition.BOTTOM);
+      showAppSnackBar(e.toString(), title: 'Reminder failed');
     }
   }
 

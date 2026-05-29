@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
-import '../controllers/election_controller.dart';
-import '../controllers/organization_controller.dart';
+import '../cubits/election/election_cubit.dart';
+import '../cubits/organization/organization_cubit.dart';
+import '../cubits/organization/organization_state.dart';
 import '../models/election_model.dart';
 import '../models/organization_model.dart';
 import '../theme/app_theme.dart';
+import '../utils/messenger.dart';
 import '../widgets/widgets.dart';
-import 'add_candidate.dart';
-import 'create_organization.dart';
 
 class NewVote extends StatefulWidget {
   const NewVote({super.key});
@@ -28,17 +29,10 @@ class _NewVoteState extends State<NewVote> {
   bool _submitting = false;
   String? _selectedOrgId;
 
-  late final ElectionController _elections;
-  late final OrganizationController _orgs;
-
   @override
   void initState() {
     super.initState();
-    _elections = Get.isRegistered<ElectionController>()
-        ? Get.find<ElectionController>()
-        : Get.put(ElectionController(), permanent: true);
-    _orgs = Get.find<OrganizationController>();
-    _orgs.loadAll();
+    context.read<OrganizationCubit>().loadAll();
     _nameCtrl .addListener(_pingRebuild);
     _startCtrl.addListener(_pingRebuild);
     _endCtrl  .addListener(_pingRebuild);
@@ -60,8 +54,8 @@ class _NewVoteState extends State<NewVote> {
     super.dispose();
   }
 
-  List<OrganizationModel> get _eligibleOrgs =>
-      _orgs.organizations.where((o) => o.amAdmin).toList();
+  List<OrganizationModel> _eligibleOrgs(OrganizationState orgState) =>
+      orgState.organizations.where((o) => o.amAdmin).toList();
 
   DateTime? get _startAt => DateTime.tryParse(_startCtrl.text);
   DateTime? get _endAt   => DateTime.tryParse(_endCtrl.text);
@@ -86,16 +80,20 @@ class _NewVoteState extends State<NewVote> {
   Future<void> _onCreate() async {
     if (!_formKey.currentState!.validate()) return;
     if (_dateError != null) {
-      Get.snackbar('Invalid dates', _dateError!);
+      showAppSnackBar(_dateError!, title: 'Invalid dates');
       return;
     }
     if (_selectedOrgId == null) {
-      Get.snackbar('Pick a host', 'Choose an organization to host the election.');
+      showAppSnackBar(
+        'Choose an organization to host the election.',
+        title: 'Pick a host',
+      );
       return;
     }
 
     setState(() => _submitting = true);
-    final ElectionModel? election = await _elections.createDraft(
+    final ElectionModel? election =
+        await context.read<ElectionCubit>().createDraft(
       title:           _nameCtrl.text.trim(),
       description:     _descCtrl.text.trim().isEmpty
                           ? null : _descCtrl.text.trim(),
@@ -106,8 +104,8 @@ class _NewVoteState extends State<NewVote> {
     );
     if (mounted) setState(() => _submitting = false);
 
-    if (election != null) {
-      Get.off(() => AddCandidate(election: election));
+    if (election != null && mounted) {
+      context.go('/elections/${election.id}/setup', extra: election);
     }
   }
 
@@ -117,8 +115,9 @@ class _NewVoteState extends State<NewVote> {
       appBar: AppBar(title: const Text('Create election')),
       body: SafeArea(
         child: Center(
-          child: Obx(() {
-            final eligibleOrgs = _eligibleOrgs;
+          child: BlocBuilder<OrganizationCubit, OrganizationState>(
+            builder: (context, orgState) {
+            final eligibleOrgs = _eligibleOrgs(orgState);
             // Auto-select the only option, or the first time the list arrives.
             if (_selectedOrgId == null && eligibleOrgs.isNotEmpty) {
               _selectedOrgId = eligibleOrgs.first.id;
@@ -269,7 +268,7 @@ class _NewVoteState extends State<NewVote> {
                           && _dateError == null) ...[
                         const SizedBox(height: AppSpacing.xl),
                         _SummaryCard(
-                          org: _orgs.byId(_selectedOrgId!)!,
+                          org: orgState.byId(_selectedOrgId!)!,
                           title: _nameCtrl.text.trim(),
                           start: _startAt!,
                           end: _endAt!,
@@ -297,7 +296,8 @@ class _NewVoteState extends State<NewVote> {
                 ),
               ),
             );
-          }),
+            },
+          ),
         ),
       ),
     );
@@ -401,7 +401,7 @@ class _NoOrgsCard extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.md),
           OutlinedButton.icon(
-            onPressed: () => Get.to(() => const CreateOrganization()),
+            onPressed: () => context.push('/organizations/new'),
             icon: const Icon(Icons.add_rounded),
             label: const Text('Create an organization'),
           ),

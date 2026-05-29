@@ -3,15 +3,16 @@ import 'dart:convert';
 import 'package:csv/csv.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
-import '../controllers/election_controller.dart';
+import '../cubits/election/election_cubit.dart';
+import '../utils/messenger.dart';
 import '../models/candidate_model.dart';
 import '../models/election_model.dart';
 import '../theme/app_theme.dart';
 import '../widgets/widgets.dart';
-import 'add_vote_option_screen.dart';
 
 class AddCandidate extends StatefulWidget {
   final ElectionModel election;
@@ -23,39 +24,43 @@ class AddCandidate extends StatefulWidget {
 }
 
 class _AddCandidateState extends State<AddCandidate> {
-  late final ElectionController _controller;
   int _candidateCount = 0;
   int _invitedCount   = 0;
   bool _openingElection = false;
 
+  ElectionCubit get _cubit => context.read<ElectionCubit>();
+
   @override
   void initState() {
     super.initState();
-    _controller = Get.find<ElectionController>();
     _refreshCounts();
   }
 
   Future<void> _refreshCounts() async {
-    final invited = await _controller.countInvitedVoters(widget.election.id);
+    final invited = await _cubit.countInvitedVoters(widget.election.id);
     if (mounted) setState(() => _invitedCount = invited);
   }
 
   Future<void> _onAddCandidate() async {
-    await Get.to(() => AddVoteOptionScreen(election: widget.election));
+    await context.push(
+      '/elections/${widget.election.id}/candidates/add',
+      extra: widget.election,
+    );
     _refreshCounts();
   }
 
   Future<void> _onManageVoters() async {
-    final added = await Get.bottomSheet<int>(
-      _VoterImportSheet(election: widget.election, controller: _controller),
+    final added = await showModalBottomSheet<int>(
+      context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
       ),
+      builder: (ctx) => _VoterImportSheet(election: widget.election),
     );
     if (added != null && added > 0) {
-      Get.snackbar('Voters added', '$added invitation(s) saved.');
+      showAppSnackBar('$added invitation(s) saved.', title: 'Voters added');
       _refreshCounts();
     }
   }
@@ -87,9 +92,9 @@ class _AddCandidateState extends State<AddCandidate> {
     if (confirm != true) return;
 
     setState(() => _openingElection = true);
-    final ok = await _controller.openElection(widget.election.id);
+    final ok = await _cubit.openElection(widget.election.id);
     if (mounted) setState(() => _openingElection = false);
-    if (ok) Get.back();
+    if (ok && mounted) context.pop();
   }
 
   bool get _canOpen =>
@@ -113,7 +118,7 @@ class _AddCandidateState extends State<AddCandidate> {
         ),
       ),
       body: StreamBuilder<List<CandidateModel>>(
-        stream: _controller.watchCandidates(widget.election.id),
+        stream: _cubit.watchCandidates(widget.election.id),
         builder: (context, snapshot) {
           final candidates = snapshot.data ?? const <CandidateModel>[];
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -262,10 +267,9 @@ class _AddCandidateState extends State<AddCandidate> {
 }
 
 class _VoterImportSheet extends StatefulWidget {
-  final ElectionModel       election;
-  final ElectionController  controller;
+  final ElectionModel election;
 
-  const _VoterImportSheet({required this.election, required this.controller});
+  const _VoterImportSheet({required this.election});
 
   @override
   State<_VoterImportSheet> createState() => _VoterImportSheetState();
@@ -314,16 +318,16 @@ class _VoterImportSheetState extends State<_VoterImportSheet> {
   Future<void> _onImport() async {
     final emails = _parseEmails(_pasteCtrl.text);
     if (emails.isEmpty) {
-      Get.snackbar('Nothing to import', 'Paste emails or pick a CSV.');
+      showAppSnackBar('Paste emails or pick a CSV.', title: 'Nothing to import');
       return;
     }
     setState(() => _submitting = true);
-    final added = await widget.controller.inviteVoters(
+    final added = await context.read<ElectionCubit>().inviteVoters(
       electionId: widget.election.id,
       emails:     emails,
     );
     if (mounted) setState(() => _submitting = false);
-    Get.back(result: added);
+    Navigator.of(context).pop(added);
   }
 
   @override
